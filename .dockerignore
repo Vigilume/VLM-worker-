@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+.env
+.env.*
+!.env.example
+outputs
+logs
+samples/evidence
+tests
+docs
+**/__pycache__
+.pytest_cache
+*.mp4
+*.mkv
+*.avi
+*.mov

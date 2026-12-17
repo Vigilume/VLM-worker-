@@ -1,0 +1,12 @@
+# VLM Worker runtime (control plane).
+# torch is NOT listed on purpose: install the build that matches the host first
+#   CPU-only host : pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   GPU/RunPod pod: torch already comes with vLLM / the PyTorch image
+pydantic>=2.7,<3
+httpx>=0.27
+aio-pika>=9.4
+av>=12
+Pillow>=10
+python-dotenv>=1.0
+bert-score>=0.3.13
+transformers>=4.40,<5   # bert-score needs the v4 tokenizer API

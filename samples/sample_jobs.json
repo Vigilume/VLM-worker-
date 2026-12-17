@@ -1,0 +1,46 @@
+[
+  {
+    "event_id": "evt-demo-fight-001",
+    "event_type": "fight",
+    "is_fight": true,
+    "is_fall": false,
+    "clip_path": "zone-lobby-01/evt-demo-fight.mp4",
+    "frame_paths": [],
+    "zone_id": "zone-lobby-01",
+    "max_frames": null
+  },
+  {
+    "event_id": "evt-demo-fall-002",
+    "event_type": "fall",
+    "is_fight": false,
+    "is_fall": true,
+    "clip_path": "zone-corridor-02/evt-demo-fall.mp4",
+    "zone_id": "zone-corridor-02"
+  },
+  {
+    "event_id": "evt-demo-scene-003",
+    "event_type": "normal_scene",
+    "is_fight": false,
+    "is_fall": false,
+    "clip_path": null,
+    "frame_paths": [
+      "zone-parking-03/frame_00.jpg",
+      "zone-parking-03/frame_01.jpg",
+      "zone-parking-03/frame_02.jpg",
+      "zone-parking-03/frame_03.jpg",
+      "zone-parking-03/frame_04.jpg",
+      "zone-parking-03/frame_05.jpg"
+    ],
+    "zone_id": "zone-parking-03",
+    "max_frames": 6
+  },
+  {
+    "event_id": "evt-demo-missing-004",
+    "event_type": "fall",
+    "is_fight": false,
+    "is_fall": true,
+    "clip_path": "zone-corridor-02/does-not-exist.mp4",
+    "zone_id": "zone-corridor-02"
+  },
+  "{ this is a poison message without event_id"
+]

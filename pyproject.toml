@@ -1,0 +1,16 @@
+[project]
+name = "vigilume-vlm-worker"
+version = "1.0.0"
+description = "Vigilume VLM Worker: asynchronous two-pass VLM enrichment of surveillance clips"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "bertscore: runs the real BERTScore model on CPU (downloads a small model once)",
+    "integration: end-to-end tests with real media files and a local fake vLLM HTTP server",
+]
+filterwarnings = ["ignore::DeprecationWarning"]

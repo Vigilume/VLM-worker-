@@ -1,0 +1,39 @@
+# Optional containerized Layer 7 (vLLM GPU server) for any NVIDIA host.
+# Usage: docker compose -f docker-compose.vllm.yml --env-file .env up -d
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: vigilume-vllm
+    ports:
+      - "${VLLM_PORT:-8000}:8000"
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+    volumes:
+      - ${HF_CACHE_DIR:-./.cache/huggingface}:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command: >
+      --model ${VLLM_MODEL:-Qwen/Qwen3-VL-8B-Instruct}
+      --host 0.0.0.0 --port 8000
+      --dtype ${VLLM_DTYPE:-bfloat16}
+      --gpu-memory-utilization ${VLLM_GPU_MEM_UTIL:-0.90}
+      --max-model-len ${VLLM_MAX_MODEL_LEN:-32768}
+      --limit-mm-per-prompt '{"image":${VLLM_MAX_IMAGES:-32}}'
+      --max-num-seqs ${VLLM_MAX_NUM_SEQS:-4}
+      --tensor-parallel-size ${VLLM_TENSOR_PARALLEL:-1}
+      --enable-prefix-caching
+      --enable-chunked-prefill
+      --api-key ${VLLM_API_KEY:-EMPTY}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 120s
+    restart: unless-stopped
