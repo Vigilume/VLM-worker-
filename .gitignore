@@ -1,0 +1,63 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Python Bytecode & Packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Local Outputs, Logs & Runtime Data
+outputs/
+logs/
+*.log
+samples/mock_results.json
+
+# Media & Video Evidence Files (never commit raw surveillance clips)
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.webm
+*.jpg
+*.jpeg
+*.png
+!docs/**/*.png
+
+# ML / Model Caches
+.cache/
+huggingface/
+*.pt
+*.pth
+*.safetensors
+*.bin
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+docs/old_design_1

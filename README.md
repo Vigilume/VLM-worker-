@@ -1,93 +1,86 @@
-# Vigilume — VLM Worker Module (MVP Design & Documentation)
+# Vigilume — VLM Worker
 
-This folder (`Surveillance-Video-Analytics/VLM worker`) is the dedicated workspace for the **Vision-Language Model (VLM) Worker** module of the **Vigilume Intelligent Surveillance Video Analytics** platform.
+This repository (`VLM worker`) is the **Vision-Language Model (VLM) Worker** service for the **Vigilume Intelligent Surveillance Video Analytics** platform.
 
 > [!NOTE]
-> **Current Phase: Architecture & Design Complete (Pre-Implementation).**
-> No application code has been written yet. All architectural decisions, RabbitMQ communication flows, `vLLM` engine guides, UML/Sequence/State Machine models, VRAM calculations, and Backend sync items are documented in [`docs/`](./docs/) to guide clean implementation.
+> **Current Phase: Complete 12-Layer Architecture & UML Design Locked (Ready for Implementation).**  
+> Full architecture overview and layer-by-layer UML specifications (Class, Sequence, State Machine diagrams, Data Models, and Test Matrices) are documented in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) and [`docs/layers/`](./docs/layers/).
 
 ---
 
-## 1. Module Role & Core Boundary
+## 1. What This Service Does
 
-Within Vigilume's four-service architecture (**ASP.NET Core Backend**, **Perception**, **VLM**, **LLM + RAG**), the VLM module is an **asynchronous background enrichment worker**—not a continuous per-frame detector and not an HTTP API server.
+The VLM Worker enriches detected surveillance events asynchronously in the background without blocking live operator alerts:
 
-It splits cleanly into two independent planes:
-
-| Component | Plane | Responsibility |
-| :--- | :--- | :--- |
-| **`VLM Worker`** *(this repo folder — we build this)* | **Control / Orchestration Plane** | Consumes jobs from RabbitMQ (`vlm.jobs`), reads `.mp4` clips or `.jpg` frames from Shared File Storage, runs optional SSIM filtering + uniform frame sampling, builds prompts by `event_type`, calls `vLLM` over HTTP/HTTPS, parses output into the JSON contract, publishes to `vlm.results`, and manages `ACK`/`NACK`. |
-| **`vLLM` Server** *(off-the-shelf engine — we configure & operate this)* | **Compute / Data Plane** | Loads VLM weights (`Qwen3.5-27B`) into GPU VRAM **once at startup**, manages KV-Cache (PagedAttention, Prefix Caching, Continuous Batching), and exposes OpenAI-compatible `/v1/chat/completions` and `/health` endpoints. |
-
-### Non-Negotiable Architectural Invariants
-1. **No HTTP Server in the Worker:** External communication with Vigilume happens strictly over **RabbitMQ AMQP** (`vlm.jobs` → `vlm.results`) and **Shared File Storage** (Claim-Check pattern). Outgoing HTTP is used *only* from `VLM Worker` to `vLLM`.
-2. **No Direct Database Writes:** The VLM Worker never touches SQL Server or the Vector Database; the ASP.NET Core Backend owns all persistence.
-3. **Zero Hardcoded Knobs:** Hardware URLs, model names/versions, `VLLM_MAX_MODEL_LEN`, `enable_thinking`, `enable_ssim`, `default_max_frames`, `max_image_side`, `parser_mode`, `prefetch_count`, and timeouts are all loaded from `.env` via `WorkerConfig.from_env()`.
-4. **Two-Bucket Error Handling (+ Poison Messages):**
-   - **Poison Messages** (unparseable JSON or no `event_id`, so no error result can be correlated) → **`basic_reject(requeue=False)`** → straight to `vlm.jobs.dlq`.
-   - **Permanent / Domain Errors** (missing file, corrupt clip, invalid input schema) → publish `status: "error"` to `vlm.results` and **`ACK`** (do not retry).
-   - **Transient / Infrastructure Errors** (`vLLM` unreachable or HTTP timeout) → **`NACK`** so RabbitMQ Quorum Queue retries up to a bounded limit (`x-delivery-limit = 3`) before routing to the Dead-Letter Queue (`vlm.jobs.dlq`).
-5. **The Worker Owns Contract Validation; RabbitMQ Owns Retry Mechanics:** RabbitMQ never inspects payloads, so `InputValidator` (on consume) and `OutputValidator` (before publish) live in the Worker. The Worker *decides* ACK / NACK / reject; RabbitMQ *executes* delivery counting, requeue, and dead-lettering.
+1. **Consumes** event jobs from RabbitMQ (`vlm.jobs`, `prefetch=1`) — or local JSON files during development (`QUEUE_MODE=local_json`).
+2. **Validates** incoming UTF-8 JSON bytes into a frozen Pydantic v2 `VLMInput` model (`fight`, `fall`, `normal_scene` with `zone_id`).
+3. **Loads & Chunks** recorded clips from Shared Storage using **PyAV (FFmpeg)** into **3-second chunks @ 8 FPS** (`MAX_IMAGE_SIDE=896`, `JPEG_QUALITY=92`, tails `< 0.5s` merged).
+4. **Pass 1 — Chunk Descriptions:** Sends sequential multimodal requests per chunk to the separated **`vLLM` GPU Server** (`Qwen3.5-27B` prod / `Qwen3-VL-8B` dev).
+5. **CPU Semantic Merging:** Groups consecutive semantically similar chunk descriptions using startup-preloaded **BERTScore F1 on CPU (`>= 0.65`)** so GPU KV-Cache stays 100% protected.
+6. **Pass 2 — Group Summarization:** Summarizes multi-chunk groups sequentially via **`vLLM` or `Gemini`** (independently configurable in `.env`; 1-chunk groups pass through by default).
+7. **Validates & Publishes** a structured `VLMOutput` (`description`, `segments[]`, `chunks[]`, `metadata` with token & USD cost tracking) to `vlm.results` with publisher confirms before `ACK`ing `vlm.jobs`.
 
 ---
 
-## 2. Locked MVP Design Summary (`D1`–`D5`)
+## 2. Documentation Index
 
-- **D1 — Hardware & Topology:** Dedicated **NVIDIA A100 80 GB** baseline (RunPod/cloud) running `vLLM`; `VLM Worker` runs next to **Shared Storage** and **RabbitMQ**, sending small resized Base64 JPEG frames over HTTP/HTTPS to `vLLM`. All endpoints configurable for single-host or multi-GPU scaling later.
-- **D2 — Model & Precision:** **`Qwen3.5-27B`** in **BF16/FP16** (`~50.29 GiB` weights), `enable_thinking = True` as initial baseline (configurable via `.env`).
-- **D3 — Media Pipeline:** `DEFAULT_MAX_FRAMES = 16`, configurable **`ENABLE_SSIM`** toggle (`Clip -> [optional SSIM deduplication] -> Uniform Sampling`), configurable `MAX_IMAGE_SIDE`, and `max_tokens = None` in Worker requests (`--max-model-len` on `vLLM` driven by `.env`).
-- **D4 — Prompts & Output Parsing:**
-  - **Prompts:** In-code `BasePromptBuilder` (Template Method holding a fixed `FIXED_SYSTEM_PROMPT` to maximize `vLLM` Automatic Prefix Caching) + `PromptFactory` selecting scalable per-event heads (`FallPromptHead`, `FightPromptHead`, `NormalScenePromptHead`).
-  - **Parsers:** `ResponseParserFactory` supporting 3 switchable strategies: `DescriptionOnlyParser` (MVP default), `VerdictTextParser`, and `JsonSchemaParser`.
-- **D5 — Operations & Resilience:** `PREFETCH_COUNT = 1`, startup `/health` readiness gate before consuming `vlm.jobs`, `HTTP_TIMEOUT_S = 120–180s`, Quorum Queue retries (`3`) → `vlm.jobs.dlq`, and structured per-event latency/token logging.
+Start with the complete system overview, then drill into any layer's UML & test spec:
 
----
-
-## 3. Documentation Index
-
-Read the design docs in order:
-
-1. [**01 — System Context, RabbitMQ & JSON Contract**](./docs/01-system-context-and-rabbitmq.md)
-   - How Vigilume's 4 services communicate, full RabbitMQ glossary, AMQP push flow, 10-event queue draining, failure flows, and the Input/Output JSON contract.
-2. [**02 — `vLLM` Inference Engine Deep-Dive Guide**](./docs/02-vllm-inference-engine-guide.md)
-   - Worker vs. `vLLM` responsibilities, why weights load once at startup, Prefill vs. Decode batching dynamics, all 5 `vLLM` engineering lessons, and `vLLM` internal systems patterns.
-3. [**03 — Worker Architecture & Software Design Patterns**](./docs/03-architecture-and-design-patterns.md)
-   - Layered Component Architecture, 5 System Design concepts, Worker SE patterns (Factory + Adapter, Strategy, Template Method, Pipeline, Error Boundary, Input/Output Validators), validation/retry/DLQ ownership table, comparison with Web API (`Controllers – Routers – Models`), and post-MVP runtime model switching.
-4. [**04 — UML Class Diagram, Sequence Diagram & State Machine**](./docs/04-uml-sequence-and-state-machine.md)
-   - Complete MVP UML Class Diagram (with execution walkthrough), complete Sequence Diagram, Job Lifecycle State Chart, all 3 terminal outcomes, and the State-Transition Test Matrix (`TC-01`–`TC-08`).
-5. [**05 — MVP Decisions, `Qwen3.5-27B` VRAM Math, Deployment & Sync Checklist**](./docs/05-mvp-decisions-vram-and-deployment.md)
-   - Detailed `D1`–`D5` record, `Qwen3.5-27B` A100 80 GB VRAM math, hybrid RunPod deployment & boot sequence, `.env` variable reference, and the 7-item Backend Team Sync Checklist.
+- **[Complete 12-Layer Architecture Overview](./docs/ARCHITECTURE.md)**
+- **Central Spine:** [`layer-00-worker-engine.md`](./docs/layers/layer-00-worker-engine.md) — `VLMWorkerEngine`, `WorkerConfig` (`.env`), Unified Error Boundary & Repository Map
+- **Layer 1:** [`layer-01-event-queue-receiver.md`](./docs/layers/layer-01-event-queue-receiver.md) · [`layer-01-event-queue-receiver-mock.md`](./docs/layers/layer-01-event-queue-receiver-mock.md) — AMQP Ingress (`aio-pika`), Disposition & Local Dev / Mock
+- **Layer 2:** [`layer-02-input-validation.md`](./docs/layers/layer-02-input-validation.md) — Pydantic v2 `VLMInput`, Poison vs. Contract Error Guard
+- **Layer 3:** [`layer-03-media-loader.md`](./docs/layers/layer-03-media-loader.md) — `MediaLoader` Interface, Storage Containment & PyAV Metadata Probe
+- **Layer 4:** [`layer-04-preprocessing.md`](./docs/layers/layer-04-preprocessing.md) — `3s Chunking → 8 FPS`, Tail-Merge & `896px` Q92 JPEG Encoding
+- **Layer 5:** [`layer-05-prompt-builder.md`](./docs/layers/layer-05-prompt-builder.md) — Prefix-Cached Pass 1 Event Heads & Pass 2 `GroupSummaryPromptBuilder`
+- **Layer 6:** [`layer-06-inference-client-factory.md`](./docs/layers/layer-06-inference-client-factory.md) — Dual-Provider Factory (`vLLM` + `Gemini`), Thinking Trace & `CostEstimator`
+- **Layer 7:** [`layer-07-server-engine.md`](./docs/layers/layer-07-server-engine.md) — Separated `vLLM` GPU Server Launcher (`max-images=32`, Cloud-Portable)
+- **Layer 8:** [`layer-08-chunk-description.md`](./docs/layers/layer-08-chunk-description.md) — Pass 1 Sequential Multimodal Chunk Describer
+- **Layer 9:** [`layer-09-semantic-merging.md`](./docs/layers/layer-09-semantic-merging.md) — Startup-Preloaded CPU BERTScore Pairwise Merging
+- **Layer 10:** [`layer-10-group-summarization.md`](./docs/layers/layer-10-group-summarization.md) — Pass 2 Sequential Group Summarizer (`vLLM` or `Gemini`)
+- **Layer 11:** [`layer-11-output-parsing-validation.md`](./docs/layers/layer-11-output-parsing-validation.md) — Structured `VLMOutput` (`segments[]`, `chunks[]`, `metadata`) & Contract Guard
+- **Layer 12:** [`layer-12-result-sender.md`](./docs/layers/layer-12-result-sender.md) — `ResultSender` Interface, `ResponseType` & `ResponseSignal` Enums
 
 ---
 
-## 4. Planned Implementation Package Layout
-
-When implementation begins, code in this folder will follow the layered UML boundaries with zero circular dependencies:
+## 3. Repository Layout
 
 ```text
 VLM worker/
 ├── README.md
-├── .env.example              # Template for all Worker & vLLM env settings
-├── docs/                     # Complete architecture & design documentation
+├── .gitignore
+├── .env.example                 # Template for all Worker, Provider, BERTScore & vLLM settings
+├── scripts/
+│   └── start_vllm_server.sh     # Layer 7: Separated GPU vLLM launcher
+├── docs/
+│   ├── ARCHITECTURE.md          # Master 12-layer architecture overview
+│   └── layers/                  # Detailed UML & test specs (layer-00 .. layer-12)
 ├── src/
-│   └── vlm_worker/
-│       ├── main.py           # Entrypoint: loads config, checks /health, starts worker
-│       ├── config/           # WorkerConfig.from_env(), ProviderType, ParserMode
-│       ├── domain/           # VLMInput, VLMOutput, PromptSpec, ParsedVerdict, exceptions
-│       ├── media/            # MediaSampler, VideoClipSampler, SSIMFilter, FramePathLoader, Factory
-│       ├── prompts/          # BasePromptBuilder, Fall/Fight/NormalScene Heads, PromptFactory
-│       ├── inference/        # InferenceClient, VLLMHttpAdapter, InferenceClientFactory
-│       ├── parsers/          # ResponseParser, DescriptionOnly/VerdictText/JsonSchema, Factory
-│       ├── app/              # EventProcessor (4-step orchestration pipeline)
-│       ├── messaging/        # VLMWorker (AMQP consumer, publisher, ACK/NACK/reject boundary)
-│       └── validation/       # InputValidator, OutputValidator, contract exceptions
-└── tests/                    # Unit & state-transition tests (TC-01..TC-06)
+│   ├── main.py                  # Entrypoint: loads WorkerConfig, wires Engine & Receiver
+│   ├── config/                  # WorkerConfig & frozen sub-configs from .env
+│   ├── domain/                  # VLMInput, VLMOutput, SegmentSummary, ChunkSummary, Metadata, exceptions
+│   ├── engine/                  # VLMWorkerEngine (central orchestrator & error boundary)
+│   ├── messaging/               # Layer 1: QueueReceiverGateway, AioPika, LocalJson, EventQueueReceiver
+│   ├── validation/              # Layer 2 (InputValidator) & Layer 11 (OutputValidator)
+│   ├── media/                   # Layer 3: MediaLoader & LocalDiskMediaLoader (PyAV)
+│   ├── preprocessing/           # Layer 4: VideoChunkPreprocessor (3s @ 8 FPS), ImageSetPreprocessor, FrameEncoder
+│   ├── prompts/                 # Layer 5: PromptFactory, Event Heads, GroupSummaryPromptBuilder
+│   ├── inference/               # Layer 6: InferenceClientFactory, VLLMHttpAdapter, GeminiAdapter, CostEstimator
+│   ├── services/
+│   │   ├── describer/           # Layer 8: ChunkDescriptionService (Pass 1)
+│   │   └── summarizer/          # Layer 10: GroupSummarizationService (Pass 2)
+│   ├── merging/                 # Layer 9: ChunkMerger, SimilarityScorer, BertScoreCpuScorer
+│   ├── output/                  # Layer 11: OutputAssembler
+│   └── sender/                  # Layer 12: ResultSenderFactory, RabbitMQResultSender, LocalFileResultSender
+└── tests/
+    ├── mocks/                   # MockQueueGateway, MockInferenceClient, MockSimilarityScorer, MockResultSender
+    └── unit/                    # Per-layer & Engine unit tests (L1-TC .. L12-TC, ENG-TC)
 ```
 
 ---
 
-## 5. Next Steps Before Implementation
+## 4. Development Modes (`.env` Driven)
 
-1. **Backend Sync:** Confirm the 7 checklist items in [`docs/05-mvp-decisions-vram-and-deployment.md`](./docs/05-mvp-decisions-vram-and-deployment.md#5-backend-team-sync-checklist) (exact queue names, Quorum Queue `x-delivery-limit: 3`, `/shared/evidence` mount path, `message_id` placement, `status: "error"` handling, DLQ ownership/replay, and instant redelivery / retry delay).
-2. **Unit-Tested Skeleton (No GPU Needed):** Build `src/vlm_worker/` matching the UML and verify `TC-01`–`TC-04`, `TC-07`, and `TC-08` using a mocked `InferenceClient`.
-3. **Live RunPod A100 Integration:** Launch `vLLM` with `Qwen3.5-27B` BF16, connect `VLM Worker` + RabbitMQ, verify `TC-05`–`TC-06` (retries/DLQ), and log real latencies.
+- **Local Development (No RabbitMQ Needed):** Set `QUEUE_MODE=local_json` and `RESULT_SENDER_MODE=local_file` to process sample clips from a local JSON file and inspect validated outputs in `./outputs/results/`.
+- **Production (Backend RabbitMQ Integration):** Set `QUEUE_MODE=rabbitmq` and `RESULT_SENDER_MODE=rabbitmq` — zero changes to `VLMWorkerEngine` or Layers 2–11.
+- **Unit Testing (`pytest`):** Inject test doubles from `tests/mocks/` for fast, GPU-free and broker-free verification of every layer.
