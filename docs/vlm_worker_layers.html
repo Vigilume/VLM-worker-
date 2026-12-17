@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vigilume — VLM Worker 12-Layer Architecture</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .layer-card {
+      transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+    }
+    .layer-card:hover {
+      transform: translateY(-2px);
+    }
+    .layer-card.active {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 30%, transparent);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-4 sm:p-6 md:p-8">
+  <div class="max-w-6xl mx-auto space-y-6">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[var(--border)]">
+      <div class="space-y-1">
+        <div class="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[var(--primary)]">
+          <span class="w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          Vigilume · Intelligent Surveillance Video Analytics · Design Complete
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">VLM Worker — 12-Layer Architecture</h1>
+        <p class="text-sm text-[var(--muted-foreground)] max-w-2xl">
+          12 modular layers orchestrated by <strong>VLMWorkerEngine</strong>: <strong>3s Chunking → 8 FPS (896px)</strong> → <strong>Sequential Chunk Descriptions</strong> → <strong>CPU BERTScore Merging (F1 ≥ 0.65)</strong> → <strong>Group Summarization (vLLM or Gemini)</strong> → <strong>Structured Output Validation &amp; Confirmed Delivery</strong>.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">
+          Control Plane: Python Worker (CPU)
+        </span>
+        <span class="px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--warning)]">
+          Compute Plane: vLLM (GPU) / Gemini
+        </span>
+      </div>
+    </header>
+
+    <!-- External Entry / Exit Strip -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold shrink-0" style="background: color-mix(in srgb, var(--chart-1) 18%, transparent); color: var(--chart-1);">
+          IN
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs font-semibold">RabbitMQ · <code class="font-mono">vlm.jobs</code> (or Local JSON)</div>
+          <div class="text-xs text-[var(--muted-foreground)] truncate">Incoming UTF-8 JSON bytes (~300 B)</div>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold shrink-0" style="background: color-mix(in srgb, var(--chart-2) 18%, transparent); color: var(--chart-2);">
+          FS
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs font-semibold">Shared Storage · <code class="font-mono">/shared/evidence</code></div>
+          <div class="text-xs text-[var(--muted-foreground)] truncate">Recorded clips (.mp4) &amp; frames (.jpg)</div>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold shrink-0" style="background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success);">
+          OUT
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs font-semibold">RabbitMQ · <code class="font-mono">vlm.results</code> &amp; <code class="font-mono">dlq</code></div>
+          <div class="text-xs text-[var(--muted-foreground)] truncate">VLMOutput (segments, chunks, metadata) + ACK</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Architecture Grid: 12 Layers + Inspector -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- Left: 12-Layer Stack -->
+      <div class="lg:col-span-8 space-y-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2 py-0.5 rounded-md text-xs font-semibold" style="background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary);">
+                CONTROL PLANE
+              </span>
+              <h2 class="text-base font-bold">VLM Worker Process (Layers 1–12)</h2>
+            </div>
+            <span class="text-xs text-[var(--muted-foreground)]">Click any layer to inspect spec</span>
+          </div>
+
+          <!-- Central Engine Banner -->
+          <button
+            type="button"
+            data-layer="engine"
+            class="layer-card w-full text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--content)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer"
+          >
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold shrink-0" style="background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--primary);">
+                ENG
+              </div>
+              <div>
+                <div class="text-sm font-bold">VLMWorkerEngine (Central Orchestrator)</div>
+                <div class="text-xs text-[var(--muted-foreground)]">
+                  Wires <code class="font-mono">WorkerConfig</code> (.env) once at startup; orchestrates <code class="font-mono">VLMInput</code> across Layers 1–12 and returns <code class="font-mono">EngineDisposition</code>.
+                </div>
+              </div>
+            </div>
+            <span class="text-xs font-mono px-2 py-1 rounded bg-[var(--card)] border border-[var(--border)] shrink-0">
+              src/engine/
+            </span>
+          </button>
+
+          <!-- Stage A: Ingress & Validation -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              Stage A — Inbound Queue &amp; Input Contract
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button type="button" data-layer="1" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-1);">LAYER 1</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">aio-pika / Local JSON</span>
+                </div>
+                <div class="text-sm font-semibold">Event Queue Receiver</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Inbound <code class="font-mono">vlm.jobs</code> (<code class="font-mono">prefetch=1</code>), passive verify, pause-on-GPU-down, and <code class="font-mono">ACK/NACK/reject</code>.
+                </p>
+              </button>
+
+              <button type="button" data-layer="2" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-1);">LAYER 2</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">Pydantic v2</span>
+                </div>
+                <div class="text-sm font-semibold">Input Validation</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Decodes UTF-8 JSON bytes into frozen <code class="font-mono">VLMInput</code> (<code class="font-mono">zone_id</code>, <code class="font-mono">clip_path</code>/<code class="font-mono">frame_paths</code>, syntax checks).
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex justify-center text-xs text-[var(--muted-foreground)] font-mono">↓ validated VLMInput</div>
+
+          <!-- Stage B: Media Loading & Preprocessing -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              Stage B — Storage Loading &amp; 3s Chunking Pipeline
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button type="button" data-layer="3" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-2);">LAYER 3</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">PyAV Probe</span>
+                </div>
+                <div class="text-sm font-semibold">Clip &amp; Media Loader</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Swappable <code class="font-mono">MediaLoader</code>: checks root containment &amp; probes metadata via PyAV (zero eager full-video decode).
+                </p>
+              </button>
+
+              <button type="button" data-layer="4" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-2);">LAYER 4</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">3s · 8 FPS · 896px</span>
+                </div>
+                <div class="text-sm font-semibold">Preprocessing &amp; Clip Routing</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  <strong>3s chunks @ 8 FPS</strong> (tail &lt; 0.5s merged), resizes to <strong>896px</strong> (Q92) JPEG bytes → uniform <code class="font-mono">list[MediaChunk]</code>.
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex justify-center text-xs text-[var(--muted-foreground)] font-mono">↓ shared Prompt &amp; Inference Infrastructure (used by Layers 8 &amp; 10)</div>
+
+          <!-- Stage C: Shared Prompt, Inference Client & GPU Server -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              Stage C — Shared Prompting, Dual-Provider Client &amp; GPU Server
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button type="button" data-layer="5" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-3);">LAYER 5</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">Event + Summary</span>
+                </div>
+                <div class="text-sm font-semibold">Prompt Builder</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Pass 1 Event Heads (built once/job) + Pass 2 universal <code class="font-mono">GroupSummaryPromptBuilder</code> with prefix-cached system prompts.
+                </p>
+              </button>
+
+              <button type="button" data-layer="6" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-3);">LAYER 6</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">vLLM + Gemini</span>
+                </div>
+                <div class="text-sm font-semibold">Inference Client Factory</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  <code class="font-mono">create_pair()</code> routes Pass 1 &amp; Pass 2 independently (<code class="font-mono">vLLM</code> / <code class="font-mono">Gemini</code>) with <code class="font-mono">CostEstimator</code> &amp; thinking trace.
+                </p>
+              </button>
+            </div>
+
+            <!-- Network Boundary to Layer 7 -->
+            <div class="relative py-1">
+              <div class="border-t border-dashed border-[var(--warning)]"></div>
+              <div class="flex justify-center -mt-3">
+                <span class="px-3 py-0.5 rounded-full text-xs font-mono bg-[var(--card)] border border-[var(--warning)] text-[var(--warning)]">
+                  HTTP/HTTPS Boundary · POST /v1/chat/completions &amp; GET /health
+                </span>
+              </div>
+            </div>
+
+            <!-- Layer 7: Separated Server Engine -->
+            <button type="button" data-layer="7" class="layer-card w-full text-left rounded-xl p-4 border border-[var(--warning)] bg-[var(--background)] cursor-pointer">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-mono font-bold text-[var(--warning)]">LAYER 7</span>
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold" style="background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning);">
+                    SEPARATED GPU SCRIPT / COMPUTE PLANE
+                  </span>
+                </div>
+                <span class="text-xs font-mono text-[var(--muted-foreground)]">vLLM :8000 · max-images=32</span>
+              </div>
+              <div class="text-sm font-bold">Server Engine (Model Loaded Once in GPU VRAM)</div>
+              <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                Standalone <code class="font-mono">start_vllm_server.sh</code> (<code class="font-mono">Qwen3.5-27B</code> prod / <code class="font-mono">Qwen3-8B</code> dev) portable across RunPod, AWS, GCP, and Azure; <code class="font-mono">32K</code> context fits 32×896px frames safely.
+              </p>
+            </button>
+          </div>
+
+          <div class="flex justify-center text-xs text-[var(--muted-foreground)] font-mono">↓ Two-Pass Pipeline: Sequential Describe → CPU BERTScore Merge → Sequential Summarize</div>
+
+          <!-- Stage D: Description -> Semantic Merge -> Summarization -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              Stage D — Describe Chunks → Semantic Merge (CPU) → Summarize Groups
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <button type="button" data-layer="8" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-4);">LAYER 8</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">Pass 1 · Seq</span>
+                </div>
+                <div class="text-sm font-semibold">Chunk Description</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Strictly sequential multimodal calls (1 per chunk, fail-fast) → ordered <code class="font-mono">list[ChunkDescription]</code>.
+                </p>
+              </button>
+
+              <button type="button" data-layer="9" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-5);">LAYER 9</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">BERTScore CPU</span>
+                </div>
+                <div class="text-sm font-semibold">Semantic Chunk Merging</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Startup-preloaded CPU BERTScore F1 (<code class="font-mono">≥ 0.65</code>) + same <code class="font-mono">event_type</code> → <code class="font-mono">list[ChunkGroup]</code>.
+                </p>
+              </button>
+
+              <button type="button" data-layer="10" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--chart-4);">LAYER 10</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">Pass 2 · vLLM/Gemini</span>
+                </div>
+                <div class="text-sm font-semibold">Group Summarization</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Sequential text-only calls via <code class="font-mono">vLLM</code> or <code class="font-mono">Gemini</code> (1-chunk groups pass through by default).
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex justify-center text-xs text-[var(--muted-foreground)] font-mono">↓ list[GroupSummary] + list[ChunkDescription] + metrics</div>
+
+          <!-- Stage E: Output Parsing/Validation & Result Sender -->
+          <div class="space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              Stage E — Structured Output Guard &amp; Confirmed Delivery
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button type="button" data-layer="11" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--success);">LAYER 11</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">Pydantic v2</span>
+                </div>
+                <div class="text-sm font-semibold">Output Parsing &amp; Validation</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Builds &amp; validates <code class="font-mono">VLMOutput</code> (timestamped <code class="font-mono">description</code>, <code class="font-mono">segments[]</code>, <code class="font-mono">chunks[]</code>, <code class="font-mono">metadata</code>).
+                </p>
+              </button>
+
+              <button type="button" data-layer="12" class="layer-card text-left rounded-xl p-3.5 border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-xs font-mono font-bold" style="color: var(--success);">LAYER 12</span>
+                  <span class="text-xs text-[var(--muted-foreground)]">ResponseSignal</span>
+                </div>
+                <div class="text-sm font-semibold">VLM Result Sender</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Tags <code class="font-mono">ResponseType</code>, publishes to <code class="font-mono">vlm.results</code> / local file, returns <code class="font-mono">ResponseSignal</code> before <code class="font-mono">ACK</code>.
+                </p>
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Right: Layer Detail Inspector -->
+      <aside class="lg:col-span-4 space-y-4 lg:sticky lg:top-6">
+        <div id="inspector" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
+            <span id="insp-badge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-md" style="background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary);">
+              ENGINE
+            </span>
+            <span id="insp-plane" class="text-xs text-[var(--muted-foreground)]">Control Plane</span>
+          </div>
+          <div>
+            <h3 id="insp-title" class="text-lg font-bold">VLMWorkerEngine</h3>
+            <p id="insp-summary" class="text-xs text-[var(--muted-foreground)] mt-1.5 leading-relaxed"></p>
+          </div>
+          <div class="space-y-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <div class="font-semibold text-[var(--muted-foreground)] mb-1">Input → Output</div>
+              <div id="insp-io" class="font-mono text-[var(--foreground)] leading-relaxed"></div>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <div class="font-semibold text-[var(--muted-foreground)] mb-1">Key Responsibilities</div>
+              <ul id="insp-resp" class="list-disc pl-4 space-y-1 text-[var(--foreground)]"></ul>
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <div class="font-semibold text-[var(--muted-foreground)] mb-1">Package &amp; Spec Doc</div>
+              <div id="insp-status" class="font-mono text-[var(--foreground)] leading-relaxed"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Error Handling Legend -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2 text-xs">
+          <div class="font-semibold">Unified Error Boundary (Engine → Layer 1)</div>
+          <div class="flex items-start gap-2">
+            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 bg-[var(--error)]"></span>
+            <span><strong>Poison Message</strong> (bad JSON / no <code class="font-mono">event_id</code>) → <code class="font-mono">REJECT_DLQ</code> → DLQ</span>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 bg-[var(--warning)]"></span>
+            <span><strong>Domain Error</strong> (bad schema / missing clip) → Layer 12 <code class="font-mono">DOMAIN_ERROR</code> → <code class="font-mono">ACK</code></span>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 bg-[var(--primary)]"></span>
+            <span><strong>Transient Infra Error</strong> → <code class="font-mono">PAUSE_AND_NACK</code> (or <code class="font-mono">INFRA_ERROR</code> + <code class="font-mono">ACK</code> on final attempt)</span>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 bg-[var(--success)]"></span>
+            <span><strong>Publish Confirm Failed</strong> → <code class="font-mono">NACK_REQUEUE</code> (never <code class="font-mono">ACK</code> before result persists)</span>
+          </div>
+        </div>
+      </aside>
+
+    </section>
+
+    <!-- End-to-End Semantic Merging & Summarization Flow -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold">End-to-End Data Flow: 36 Chunks → CPU BERTScore Merge → Group Summaries</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Example for a 108-second recording clip processed across Layers 4 → 12.</p>
+        </div>
+        <span class="text-xs font-mono px-2.5 py-1 rounded-full bg-[var(--background)] border border-[var(--border)]">
+          896px · Q92 · BERTScore F1 ≥ 0.65 (CPU)
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-3 items-stretch text-xs">
+        <!-- Step 1 -->
+        <div class="rounded-xl p-3.5 bg-[var(--background)] border border-[var(--border)] flex flex-col justify-between gap-2">
+          <div class="font-mono font-bold" style="color: var(--chart-2);">Layer 4 · Chunking</div>
+          <div class="font-medium">36 Chunks (3s @ 8 FPS)</div>
+          <div class="text-[var(--muted-foreground)]">24 resized <strong>896px (Q92)</strong> JPEG bytes per chunk: <code class="font-mono">[0–3s]</code> … <code class="font-mono">[105–108s]</code></div>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="rounded-xl p-3.5 bg-[var(--background)] border border-[var(--warning)] flex flex-col justify-between gap-2">
+          <div class="font-mono font-bold" style="color: var(--chart-4);">Layer 8 · Describe</div>
+          <div class="font-medium">36 Chunk Descriptions</div>
+          <div class="text-[var(--muted-foreground)]">Sequential multimodal calls to <strong>vLLM (GPU)</strong> using Pass 1 Event Prompt (built once/job)</div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="rounded-xl p-3.5 bg-[var(--background)] border border-[var(--border)] flex flex-col justify-between gap-2">
+          <div class="font-mono font-bold" style="color: var(--chart-5);">Layer 9 · Merge (CPU)</div>
+          <div class="space-y-1 font-mono text-[11px]">
+            <div class="px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">0↔1: F1 0.86 ≥ 0.65 ✓ MERGE</div>
+            <div class="px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">1↔2: type diff ✗ SPLIT</div>
+            <div class="px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">3↔4: F1 0.47 &lt; 0.65 ✗ SPLIT</div>
+          </div>
+          <div class="text-[var(--muted-foreground)]">Startup-preloaded CPU BERTScore → <strong>N Semantic Groups</strong></div>
+        </div>
+
+        <!-- Step 4 -->
+        <div class="rounded-xl p-3.5 bg-[var(--background)] border border-[var(--warning)] flex flex-col justify-between gap-2">
+          <div class="font-mono font-bold" style="color: var(--chart-4);">Layer 10 · Summarize</div>
+          <div class="font-medium">N Group Summaries</div>
+          <div class="text-[var(--muted-foreground)]">Sequential text-only calls to <strong>vLLM or Gemini</strong> (.env); 1-chunk groups pass through directly</div>
+        </div>
+
+        <!-- Step 5 -->
+        <div class="rounded-xl p-3.5 bg-[var(--background)] border border-[var(--success)] flex flex-col justify-between gap-2">
+          <div class="font-mono font-bold" style="color: var(--success);">Layers 11–12 · Out</div>
+          <div class="font-medium">Validate &amp; Send Result</div>
+          <div class="text-[var(--muted-foreground)]"><code class="font-mono">VLMOutput</code> (<code class="font-mono">segments[]</code>, <code class="font-mono">chunks[]</code>, <code class="font-mono">metadata</code>) → <code class="font-mono">PUBLISHED_ACK</code> → <code class="font-mono">ACK</code></div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const LAYERS = {
+      engine: {
+        badge: "ENGINE",
+        plane: "Control Plane · Central Spine",
+        title: "VLMWorkerEngine (Orchestrator)",
+        summary: "Central coordinator wired once at startup from WorkerConfig (.env). Drives each VLMInput across Layers 2 → 12, aggregates Pass 1 + Pass 2 telemetry/cost, enforces the Unified Error Boundary, and returns EngineDisposition to Layer 1.",
+        io: "RawMessage → VLMWorkerEngine.handle() → EngineDisposition",
+        resp: [
+          "Wires all 12 layers once at startup via from_config() and exposes health_check().",
+          "Passes VLMInput as a per-job method argument (never in __init__).",
+          "Maps every exception and retry count (delivery_count) to ResponseType (Layer 12) and EngineDisposition (Layer 1)."
+        ],
+        status: "Locked · src/engine/ · docs/layers/layer-00-worker-engine.md"
+      },
+      "1": {
+        badge: "LAYER 1",
+        plane: "Control Plane · Inbound Messaging",
+        title: "Event Queue Receiver",
+        summary: "Strictly owns inbound vlm.jobs consumption (aio-pika, prefetch=1), passive queue check, pause-on-GPU-down, graceful shutdown, and ACK/NACK/reject based on EngineDisposition. Publishing belongs to Layer 12.",
+        io: "RabbitMQ vlm.jobs (bytes) → RawMessage → Engine → ACK / PAUSE_AND_NACK / NACK_REQUEUE / REJECT_DLQ",
+        resp: [
+          "AioPikaReceiverGateway (Backend prod) + LocalJsonQueueGateway (local dev via QUEUE_MODE=local_json).",
+          "MockQueueGateway lives in tests/mocks/ for unit tests.",
+          "Calls pause_consuming() BEFORE nack(requeue=True) on GPU outages."
+        ],
+        status: "Locked · src/messaging/ · docs/layers/layer-01-event-queue-receiver.md (+ mock)"
+      },
+      "2": {
+        badge: "LAYER 2",
+        plane: "Control Plane · Input Guard",
+        title: "Input Validation",
+        summary: "Pure CPU guard decoding raw UTF-8 JSON bytes into a frozen, attribute-only Pydantic v2 VLMInput model with zero disk I/O.",
+        io: "raw_json (bytes) → VLMInput (or PoisonMessageError / InputContractError)",
+        resp: [
+          "Checks UTF-8 JSON syntax and event_id first (missing → PoisonMessageError → DLQ).",
+          "Supports fight, fall (clip_path) and normal_scene (clip_path OR frame_paths) with zone_id.",
+          "Enforces path syntax, no '..' traversal, and allowed media extensions."
+        ],
+        status: "Locked · src/validation/ & src/domain/ · docs/layers/layer-02-input-validation.md"
+      },
+      "3": {
+        badge: "LAYER 3",
+        plane: "Control Plane · Storage I/O",
+        title: "Clip & Media Loader",
+        summary: "Swappable MediaLoader interface (LocalDiskMediaLoader for MVP) verifying storage root containment, readability, and probing video metadata via PyAV without full-video RAM decode.",
+        io: "VLMInput → LoadedVideoClip (metadata) or LoadedImageSet",
+        resp: [
+          "Enforces containment under SHARED_STORAGE_ROOT (from WorkerConfig.storage).",
+          "Probes duration_s, native_fps, width, height via PyAV (FFmpeg).",
+          "Raises MediaDomainError on missing, unauthorized, empty, or corrupt media."
+        ],
+        status: "Locked · src/media/ · docs/layers/layer-03-media-loader.md"
+      },
+      "4": {
+        badge: "LAYER 4",
+        plane: "Control Plane · CPU Media",
+        title: "Preprocessing & Clip Routing",
+        summary: "Routes LoadedVideoClip vs. LoadedImageSet via Strategy + Factory into a uniform list[MediaChunk] using pure 3s chunking @ 8 FPS and resized JPEG bytes.",
+        io: "LoadedMedia → list[MediaChunk(chunk_index, start_s, end_s, frames_jpeg: list[bytes])]",
+        resp: [
+          "Splits clips into 3.0s chunks at 8 FPS (~24 frames) via PyAV PTS timestamps (tail < 0.5s merged).",
+          "Resizes preserving aspect ratio to MAX_IMAGE_SIDE=896 and JPEG_QUALITY=92 (.env defaults).",
+          "Wraps normal_scene frame_paths into 1 untimed MediaChunk so downstream flow stays uniform."
+        ],
+        status: "Locked · src/preprocessing/ · docs/layers/layer-04-preprocessing.md"
+      },
+      "5": {
+        badge: "LAYER 5",
+        plane: "Control Plane · Prompting",
+        title: "Prompt Builder",
+        summary: "In-code versioned prompt classes serving both Pass 1 (Fight/Fall/NormalScene heads built once/job) and Pass 2 (universal GroupSummaryPromptBuilder) with prefix-cached system prompts.",
+        io: "(VLMInput or ChunkGroup) → PromptSpec(prompt_kind, system_prompt, user_prompt, prompt_version)",
+        resp: [
+          "Places immutable FIXED_VISION_SYSTEM_PROMPT / FIXED_SUMMARY_SYSTEM_PROMPT first for vLLM Prefix Caching.",
+          "Independent per-chunk prompts in Pass 1 (zero rolling context).",
+          "Deterministic timestamps stay in code (VLM never invents timestamps)."
+        ],
+        status: "Locked · src/prompts/ · docs/layers/layer-05-prompt-builder.md"
+      },
+      "6": {
+        badge: "LAYER 6",
+        plane: "Control Plane · Inference ACL",
+        title: "Inference Client Factory",
+        summary: "Factory + Adapter Anti-Corruption Layer supporting VLLM (httpx.AsyncClient) and GEMINI with independent Pass 1 / Pass 2 routing, thinking trace extraction, and CostEstimator.",
+        io: "(frames_jpeg?, PromptSpec) → InferenceResponse(raw_text, thinking_text, tokens, latency_ms, estimated_cost_usd)",
+        resp: [
+          "create_pair(vision_cfg, summary_cfg) reuses 1 client when identical or creates (VLLMHttpAdapter, GeminiAdapter) when split.",
+          "CostEstimator computes USD cost from .env input/output token prices for structured logs.",
+          "MockInferenceClient lives in tests/mocks/."
+        ],
+        status: "Locked · src/inference/ · docs/layers/layer-06-inference-client-factory.md"
+      },
+      "7": {
+        badge: "LAYER 7",
+        plane: "Compute Plane · GPU Process",
+        title: "Server Engine (Separated GPU Script)",
+        summary: "Standalone vLLM server launched via scripts/start_vllm_server.sh (+ optional Docker Compose), loading weights once into GPU VRAM and portable across RunPod, AWS, GCP, and Azure.",
+        io: "HTTP /v1/chat/completions (vision or text) → Generated Text + Token Usage",
+        resp: [
+          "Qwen3.5-27B (BF16, A100 80GB) prod default + Qwen3-VL-8B dev preset via .env.",
+          "--limit-mm-per-prompt '{\"image\": 32}' & 32K context safely fits 32×896px frames (~17K–21K tokens).",
+          "Optional --api-key (VLLM_API_KEY) + private VPC / tunnel security."
+        ],
+        status: "Locked · scripts/start_vllm_server.sh · docs/layers/layer-07-server-engine.md"
+      },
+      "8": {
+        badge: "LAYER 8",
+        plane: "Control Plane · Pass 1 VLM",
+        title: "Chunk Description Service",
+        summary: "Executes Pass 1 strictly sequentially (1 chunk at a time): builds the Pass 1 PromptSpec once per job, calls generate_vision() per chunk, and fails fast on transient or empty-text errors.",
+        io: "(list[MediaChunk], VLMInput) → list[ChunkDescription(index, start_s, end_s, event_type, description, metrics)]",
+        resp: [
+          "Strictly sequential execution for predictable GPU VRAM and exact chronological ordering.",
+          "Inherits VLMInput.event_type onto each ChunkDescription for Layer 9's merge guard.",
+          "Fail-fast on InferenceInfraError or empty output (never silently skips a 3s window)."
+        ],
+        status: "Locked · src/services/describer/ · docs/layers/layer-08-chunk-description.md"
+      },
+      "9": {
+        badge: "LAYER 9",
+        plane: "Control Plane · CPU Semantic Merge",
+        title: "Semantic Chunk Merging (BERTScore)",
+        summary: "Preloads BERTScorer once at Worker startup on CPU (device='cpu') to protect GPU KV-Cache, scoring consecutive chunk pairs in one batch and merging when same event_type AND F1 >= 0.65.",
+        io: "list[ChunkDescription] → list[ChunkGroup(group_index, event_type, start_s, end_s, chunks, pairwise_f1_scores)]",
+        resp: [
+          "Early-returns immediately when len(chunks) <= 1 (skips BERTScore).",
+          "Swappable SimilarityScorer interface (BertScoreCpuScorer in src/merging/; MockSimilarityScorer in tests/mocks/).",
+          "Supports optional MAX_CHUNKS_PER_GROUP cap in .env (default unlimited)."
+        ],
+        status: "Locked · src/merging/ · docs/layers/layer-09-semantic-merging.md"
+      },
+      "10": {
+        badge: "LAYER 10",
+        plane: "Control Plane · Pass 2 LLM",
+        title: "Group Summarization Service",
+        summary: "Executes Pass 2 strictly sequentially via its own .env-configured InferenceClient (vLLM or Gemini), skipping 1-chunk groups by default to save latency and cost.",
+        io: "(list[ChunkGroup], VLMInput) → list[GroupSummary(group_index, start_s, end_s, summary_text, was_summarized_by_llm, metrics)]",
+        resp: [
+          "Independent provider via SUMMARY_PROVIDER_TYPE (e.g., Layer 8 on vLLM + Layer 10 on Gemini).",
+          "1-chunk groups pass through directly when SUMMARIZE_SINGLE_CHUNK_GROUPS=false.",
+          "Fail-fast on InferenceInfraError or empty summary text."
+        ],
+        status: "Locked · src/services/summarizer/ · docs/layers/layer-10-group-summarization.md"
+      },
+      "11": {
+        badge: "LAYER 11",
+        plane: "Control Plane · Output Guard",
+        title: "Output Parsing & Validation",
+        summary: "Assembles the structured frozen Pydantic v2 VLMOutput (timestamped description, segments[], chunks[], metadata) and validates every contract invariant before Layer 12.",
+        io: "(GroupSummaries, ChunkDescriptions, Metadata) → Validated VLMOutput",
+        resp: [
+          "Outputs timestamped description ('[0.0s - 6.0s] ...') + SegmentSummary[] + ChunkSummary[] + ProcessingMetadata.",
+          "Aggregates Pass 1 + Pass 2 tokens, latency, and USD cost into metadata.",
+          "Replaces any internal contract violation with a safe VLMOutput(status='error') + loud ERROR log."
+        ],
+        status: "Locked · src/output/ & src/validation/ · docs/layers/layer-11-output-parsing-validation.md"
+      },
+      "12": {
+        badge: "LAYER 12",
+        plane: "Control Plane · Outbound Delivery",
+        title: "VLM Result Sender",
+        summary: "Dedicated outbound ResultSender interface tagging every JSON with ResponseType (OK, DOMAIN_ERROR, INFRA_ERROR) and returning SendReceipt(ResponseSignal) to guarantee Publish-Before-ACK.",
+        io: "(Validated VLMOutput, ResponseType) → SendReceipt(signal: ResponseSignal)",
+        resp: [
+          "RabbitMQResultSender (Backend prod, persistent + publisher confirms) + LocalFileResultSender (local dev).",
+          "MockResultSender lives in tests/mocks/.",
+          "Returns PUBLISHED_ACK, PUBLISH_FAILED_RETRY, or SERIALIZATION_FAILED to Engine / Layer 1."
+        ],
+        status: "Locked · src/sender/ · docs/layers/layer-12-result-sender.md"
+      }
+    };
+
+    const cards = document.querySelectorAll("[data-layer]");
+    function selectLayer(key) {
+      const data = LAYERS[key];
+      if (!data) return;
+      cards.forEach(c => c.classList.toggle("active", c.dataset.layer === key));
+      document.getElementById("insp-badge").textContent = data.badge;
+      document.getElementById("insp-plane").textContent = data.plane;
+      document.getElementById("insp-title").textContent = data.title;
+      document.getElementById("insp-summary").textContent = data.summary;
+      document.getElementById("insp-io").textContent = data.io;
+      document.getElementById("insp-resp").innerHTML = data.resp.map(r => `<li>${r}</li>`).join("");
+      document.getElementById("insp-status").textContent = data.status;
+    }
+
+    cards.forEach(card => {
+      card.addEventListener("click", () => selectLayer(card.dataset.layer));
+    });
+    selectLayer("engine");
+  </script>
+</body>
+</html>
