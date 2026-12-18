@@ -42,8 +42,11 @@ ARGS=(
   --enable-prefix-caching
   --enable-chunked-prefill
 )
-if [[ -n "${VLLM_API_KEY:-}" && "${VLLM_API_KEY}" != "EMPTY" ]]; then
+if [[ -n "${VLLM_API_KEY:-}" && "${VLLM_API_KEY^^}" != "EMPTY" ]]; then
   ARGS+=(--api-key "$VLLM_API_KEY")
+else
+  # Unset so vLLM does not read VLLM_API_KEY=EMPTY from the environment as a literal password.
+  unset VLLM_API_KEY
 fi
 if [[ -n "${VLLM_SERVED_MODEL_NAME:-}" ]]; then
   ARGS+=(--served-model-name "$VLLM_SERVED_MODEL_NAME")
