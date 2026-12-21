@@ -20,7 +20,8 @@ def test_l5_tc01_fight_with_zone():
     assert spec.prompt_kind is PromptKind.CHUNK_DESCRIPTION
     assert spec.system_prompt == FIXED_VISION_SYSTEM_PROMPT
     assert "zone-lobby-01" in spec.user_prompt and "fight" in spec.user_prompt.lower()
-    assert spec.prompt_version == PROMPT_VERSION == "v1"
+    assert spec.prompt_version == PROMPT_VERSION == "v2"
+    assert '"event_type"' in spec.user_prompt and '"normal_scene"' in spec.user_prompt
 
 
 @pytest.mark.parametrize("event_type", [EventType.FALL, EventType.NORMAL_SCENE])
@@ -72,3 +73,4 @@ def test_l5_tc06_empty_group_rejected():
 def test_prompts_never_ask_model_for_timestamps():
     assert "no timestamps" in FIXED_VISION_SYSTEM_PROMPT.lower()
     assert "no timestamps" in FIXED_SUMMARY_SYSTEM_PROMPT.lower()
+    assert "json" in FIXED_VISION_SYSTEM_PROMPT.lower() and "event_type" in FIXED_VISION_SYSTEM_PROMPT

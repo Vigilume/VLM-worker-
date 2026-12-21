@@ -26,7 +26,7 @@ The VLM Worker enriches detected surveillance events asynchronously in the backg
 2. **Validates** incoming UTF-8 JSON bytes into a frozen Pydantic v2 `VLMInput` model (`fight`, `fall`, `normal_scene` with `zone_id`).
 3. **Loads & Chunks** recorded clips from Shared Storage using **PyAV (FFmpeg)** into **3-second chunks @ 8 FPS** (`MAX_IMAGE_SIDE=896`, `JPEG_QUALITY=92`, tails `< 0.5s` merged).
 4. **Pass 1 — Chunk Descriptions:** Sends sequential multimodal requests per chunk to the separated **`vLLM` GPU Server** (`Qwen3.5-27B` prod / `Qwen3-VL-8B` dev).
-5. **CPU Semantic Merging:** Groups consecutive semantically similar chunk descriptions using startup-preloaded **BERTScore F1 on CPU (`>= 0.65`, baseline-rescaled)** so GPU KV-Cache stays 100% protected.
+5. **CPU Semantic Merging:** Groups consecutive semantically similar chunk descriptions with matching per-chunk `event_type` using startup-preloaded **BERTScore F1 on CPU (`>= 0.30`, baseline-rescaled)** so GPU KV-Cache stays 100% protected.
 6. **Pass 2 — Group Summarization:** Summarizes multi-chunk groups sequentially via **`vLLM` or `Gemini`** (independently configurable in `.env`; 1-chunk groups pass through by default).
 7. **Validates & Publishes** a structured `VLMOutput` (`description`, `segments[]`, `chunks[]`, `metadata` with token & USD cost tracking) to `vlm.results` with publisher confirms before `ACK`ing `vlm.jobs`.
 
@@ -177,8 +177,9 @@ every bad variable.
 
 Decisions taken where the design documents left room:
 
-- **BERTScore is baseline-rescaled** (`BERTSCORE_RESCALE_WITH_BASELINE=true`). Raw BERTScore F1 is about 0.8 or higher even for
-  unrelated sentences, so the 0.65 threshold only separates "same activity" from "different activity" on the rescaled scale.
+- **BERTScore is baseline-rescaled** (`BERTSCORE_RESCALE_WITH_BASELINE=true`). Raw BERTScore F1 is about 0.83 or higher even for
+  unrelated sentences, so rescaling spreads same-scene continuations (~0.30–0.50) away from unrelated text (~0.0–0.15), making the
+  default `0.30` threshold work cleanly alongside per-chunk `event_type` phase boundaries.
 - **Unknown `event_type`** with a valid `event_id` is a contract error: the worker sends a `domain_error` result and echoes
   `event_type="normal_scene"`, because the output enum cannot carry the unknown value.
 - **Unexpected internal exceptions** become a `domain_error` result (`Internal worker error: …`) and the job is acked, so a bug

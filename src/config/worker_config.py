@@ -66,7 +66,7 @@ class InferenceConfig:
 
 @dataclass(frozen=True)
 class MergingConfig:
-    similarity_threshold: float = 0.65
+    similarity_threshold: float = 0.30
     bertscore_lang: str = "en"
     bertscore_model_type: Optional[str] = None
     bertscore_num_layers: Optional[int] = None
@@ -216,7 +216,7 @@ class _Parser:
         )
         vision, summary, summarization = self._inference()
         merging = MergingConfig(
-            similarity_threshold=self.float_("MERGE_SIMILARITY_THRESHOLD", 0.65),
+            similarity_threshold=self.float_("MERGE_SIMILARITY_THRESHOLD", 0.30),
             bertscore_lang=self.str_("BERTSCORE_LANG", "en") or "en",
             bertscore_model_type=self.str_("BERTSCORE_MODEL_TYPE", None),
             bertscore_num_layers=self.opt_int("BERTSCORE_NUM_LAYERS"),

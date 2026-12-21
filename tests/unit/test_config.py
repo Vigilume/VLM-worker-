@@ -14,7 +14,7 @@ def test_defaults_match_architecture_spec():
     assert cfg.queue.max_delivery_attempts == 3 and cfg.queue.jobs_queue == "vlm.jobs"
     p = cfg.preprocessing
     assert (p.chunk_duration_s, p.target_fps, p.min_tail_chunk_s, p.max_image_side, p.jpeg_quality) == (3.0, 8.0, 0.5, 896, 92)
-    assert cfg.merging.similarity_threshold == 0.65 and cfg.merging.device == "cpu"
+    assert cfg.merging.similarity_threshold == 0.30 and cfg.merging.device == "cpu"
     assert cfg.summarization.summarize_single_chunk_groups is False
     assert cfg.sender.sender_mode is SenderMode.RABBITMQ and cfg.sender.results_queue == "vlm.results"
     assert cfg.summary_inference == cfg.vision_inference  # summary inherits vision when unset
