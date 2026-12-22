@@ -11,8 +11,13 @@ F = PromptFactory()
 
 def _job(event_type, zone_id):
     clip = "c.mp4"
-    return VLMInput(event_id="e", event_type=event_type, is_fight=event_type is EventType.FIGHT,
-                    is_fall=event_type is EventType.FALL, clip_path=clip, zone_id=zone_id)
+    return VLMInput(
+        event_id="e", event_type=event_type,
+        is_fight=event_type is EventType.FIGHT,
+        is_fall=event_type is EventType.FALL,
+        is_abandoned_object=event_type is EventType.ABANDONED_OBJECT,
+        clip_path=clip, zone_id=zone_id,
+    )
 
 
 def test_l5_tc01_fight_with_zone():
@@ -24,10 +29,16 @@ def test_l5_tc01_fight_with_zone():
     assert '"event_type"' in spec.user_prompt and '"normal_scene"' in spec.user_prompt
 
 
-@pytest.mark.parametrize("event_type", [EventType.FALL, EventType.NORMAL_SCENE])
+@pytest.mark.parametrize("event_type", [EventType.FALL, EventType.ABANDONED_OBJECT, EventType.NORMAL_SCENE])
 def test_l5_tc02_no_zone_no_none_literal(event_type):
     spec = F.get_chunk_builder(event_type).build(_job(event_type, None))
     assert "None" not in spec.user_prompt and "zone" not in spec.user_prompt.lower()
+
+
+def test_l5_abandoned_object_with_zone_and_description_first_key_order():
+    spec = F.get_chunk_builder(EventType.ABANDONED_OBJECT).build(_job(EventType.ABANDONED_OBJECT, "zone-corridor-01"))
+    assert "zone-corridor-01" in spec.user_prompt and "abandoned_object" in spec.user_prompt
+    assert spec.user_prompt.index('"description"') < spec.user_prompt.index('"event_type"')
 
 
 def test_l5_tc03_system_prompt_identical_across_heads():

@@ -17,8 +17,8 @@ from src.domain.models import (
 from src.output import OutputAssembler, build_model_version, utc_now_iso
 from src.validation.output_validator import OutputValidator
 
-JOB = VLMInput(event_id="evt-1", event_type=EventType.FIGHT, is_fight=True, is_fall=False, clip_path="c.mp4",
-               zone_id="zone-lobby-01")
+JOB = VLMInput(event_id="evt-1", event_type=EventType.FIGHT, is_fight=True, is_fall=False,
+               is_abandoned_object=False, clip_path="c.mp4", zone_id="zone-lobby-01")
 ASM = OutputAssembler("qwen3-vl-8b-instruct:v1")
 VAL = OutputValidator()
 
@@ -51,7 +51,7 @@ def test_l11_tc01_three_timed_segments_five_chunks():
     assert out.description == "[0.0s - 6.0s] summary 0\n[6.0s - 12.0s] summary 1\n[12.0s - 15.0s] summary 2"
     assert [s.group_index for s in out.segments] == [0, 1, 2]
     assert [(c.chunk_index, c.group_index) for c in out.chunks] == [(0, 0), (1, 0), (2, 1), (3, 1), (4, 2)]
-    assert out.zone_id == "zone-lobby-01" and out.is_fight and not out.is_fall
+    assert out.zone_id == "zone-lobby-01" and out.is_fight and not out.is_fall and not out.is_abandoned_object
     assert VAL.validate(out, "evt-1", EventType.FIGHT) is out
 
 
@@ -65,7 +65,8 @@ def test_l11_tc02_untimed_description_has_no_prefix():
 def test_l11_tc03_domain_error_shape():
     out = ASM.build_error("evt-1", "Clip file not found: x.mp4", _meta(total_chunks=0, merged_groups=0), EventType.FALL, "z")
     assert out.status is OutputStatus.ERROR and out.description is None and out.segments == [] and out.chunks == []
-    assert not out.is_fight and not out.is_fall and out.error == "Clip file not found: x.mp4"
+    assert not out.is_fight and not out.is_fall and not out.is_abandoned_object
+    assert out.error == "Clip file not found: x.mp4"
     assert VAL.validate(out, "evt-1", EventType.FALL) is out
 
 
@@ -101,6 +102,8 @@ def test_other_invariants_detected():
     assert VAL.validate(_bad_ok(chunks=[bad_chunk]), "evt-1", EventType.FIGHT).status is OutputStatus.ERROR
     err = ASM.build_error("evt-1", "x", _meta()).model_copy(update={"is_fight": True})
     assert "is_fight" in VAL.validate(err, "evt-1", EventType.NORMAL_SCENE).error
+    err_ab = ASM.build_error("evt-1", "x", _meta()).model_copy(update={"is_abandoned_object": True})
+    assert "is_abandoned_object" in VAL.validate(err_ab, "evt-1", EventType.NORMAL_SCENE).error
     assert VAL.validate(_bad_ok(event_type=EventType.FALL), "evt-1", EventType.FIGHT).status is OutputStatus.ERROR
 
 

@@ -12,7 +12,8 @@ from tests.conftest import write_audio_only, write_image, write_video
 
 
 def _job(**kw):
-    base = dict(event_id="evt-1", event_type=EventType.FIGHT, is_fight=True, is_fall=False, clip_path="clip.mp4")
+    base = dict(event_id="evt-1", event_type=EventType.FIGHT, is_fight=True, is_fall=False,
+                is_abandoned_object=False, clip_path="clip.mp4")
     base.update(kw)
     return VLMInput(**base)
 

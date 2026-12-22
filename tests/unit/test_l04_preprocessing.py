@@ -12,7 +12,8 @@ from src.media.loader import LocalDiskMediaLoader
 from src.preprocessing import FrameEncoder, MediaPreprocessorFactory, build_time_windows, fit_within, uniform_indices
 from tests.conftest import write_image, write_video
 
-JOB = VLMInput(event_id="evt-1", event_type=EventType.FIGHT, is_fight=True, is_fall=False, clip_path="c.mp4")
+JOB = VLMInput(event_id="evt-1", event_type=EventType.FIGHT, is_fight=True, is_fall=False,
+               is_abandoned_object=False, clip_path="c.mp4")
 
 
 def _chunks(root, seconds, fps, cfg=None, **job_kw):
@@ -102,7 +103,7 @@ def test_image_set_respects_max_frames_and_default_cap(storage_root):
     factory = MediaPreprocessorFactory(PreprocessingConfig(default_max_frames=16))
     assert factory.preprocess(LoadedImageSet(paths, 20), JOB)[0].frame_count == 16
     job = VLMInput(event_id="e", event_type=EventType.NORMAL_SCENE, is_fight=False, is_fall=False,
-                   frame_paths=["a.jpg"], max_frames=5)
+                   is_abandoned_object=False, frame_paths=["a.jpg"], max_frames=5)
     assert factory.preprocess(LoadedImageSet(paths, 20), job)[0].frame_count == 5
 
 

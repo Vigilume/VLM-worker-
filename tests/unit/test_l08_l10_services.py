@@ -11,8 +11,8 @@ from src.services.describer import parse_chunk_response
 from src.services.text_cleaning import clean_model_text
 from tests.mocks import MockInferenceClient
 
-JOB = VLMInput(event_id="evt-9", event_type=EventType.FIGHT, is_fight=True, is_fall=False, clip_path="c.mp4",
-               zone_id="zone-1")
+JOB = VLMInput(event_id="evt-9", event_type=EventType.FIGHT, is_fight=True, is_fall=False,
+               is_abandoned_object=False, clip_path="c.mp4", zone_id="zone-1")
 
 
 def _chunks(n, timed=True, frames=24):
@@ -90,6 +90,10 @@ async def test_l8_empty_chunk_list_and_unknown_event_type():
      EventType.FIGHT, "Two people shove each other."),
     ('<think>checking frames</think>{"event_type": "fall", "description": "A person collapses."}', EventType.FALL,
      EventType.FALL, "A person collapses."),
+    ('{"description": "A handbag sits unattended on a bench.", "event_type": "abandoned_object"}',
+     EventType.NORMAL_SCENE, EventType.ABANDONED_OBJECT, "A handbag sits unattended on a bench."),
+    ('{"description": "Suitcase left alone.", "event_type": "abandoned"}',
+     EventType.ABANDONED_OBJECT, EventType.ABANDONED_OBJECT, "Suitcase left alone."),
     ('{"event_type": "unknown_label", "description": "Someone runs."}', EventType.FIGHT,
      EventType.FIGHT, "Someone runs."),
     ("Plain text without JSON wrapper.", EventType.FIGHT,

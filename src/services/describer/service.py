@@ -19,6 +19,8 @@ _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
 _EVENT_TYPE_ALIASES: dict[str, EventType] = {
     "fight": EventType.FIGHT,
     "fall": EventType.FALL,
+    "abandoned_object": EventType.ABANDONED_OBJECT,
+    "abandoned": EventType.ABANDONED_OBJECT,
     "normal_scene": EventType.NORMAL_SCENE,
     "normal": EventType.NORMAL_SCENE,
 }

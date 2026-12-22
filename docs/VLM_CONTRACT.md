@@ -8,16 +8,18 @@
 | Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `event_id` | `string` | Yes | Unique surveillance event ID (non-empty). Echoed in output for SQL correlation. Missing/empty triggers immediate reject to `vlm.jobs.dlq`. |
-| `event_type` | `string` enum | Yes | Detected event category: `"fight"`, `"fall"`, or `"normal_scene"`. |
+| `event_type` | `string` enum | Yes | Detected event category: `"fight"`, `"fall"`, `"abandoned_object"`, or `"normal_scene"`. |
 | `is_fight` | `bool` | Yes | Upstream Perception flag indicating fight detection (strict boolean). |
 | `is_fall` | `bool` | Yes | Upstream Perception flag indicating fall detection (strict boolean). |
-| `clip_path` | `string \| null` | Conditional | Video clip path under Shared Storage (`.mp4`, `.avi`, `.mkv`, `.mov`, no `..`). Required for `"fight"` and `"fall"`; optional for `"normal_scene"` if `frame_paths` is provided. |
+| `is_abandoned_object` | `bool` | Yes | Upstream Perception flag indicating abandoned-object detection (strict boolean). |
+| `clip_path` | `string \| null` | Conditional | Video clip path under Shared Storage (`.mp4`, `.avi`, `.mkv`, `.mov`, no `..`). Required for `"fight"`, `"fall"`, and `"abandoned_object"`; optional for `"normal_scene"` if `frame_paths` is provided. |
 | `frame_paths` | `list[string]` | Conditional | Pre-extracted image paths (`.jpg`, `.jpeg`, `.png`, no `..`). Optional for `"normal_scene"` (required only if `clip_path` is `null`). |
 | `zone_id` | `string \| null` | No | Optional camera zone identifier (e.g., `"zone-lobby-01"`) used to ground the VLM prompt and echoed in output. |
 | `max_frames` | `int \| null` | No | Optional upper frame cap (`> 0`) for `frame_paths`; falls back to Worker `.env` config when `null`. |
 
 ### Input Cross-Field Rules
-- `"fight"` and `"fall"` **must** provide a non-empty `clip_path`.
+- At most **one** of `is_fight`, `is_fall`, and `is_abandoned_object` may be `true` in a single job.
+- `"fight"`, `"fall"`, and `"abandoned_object"` **must** provide a non-empty `clip_path`.
 - `"normal_scene"` **must** provide **either** a non-empty `clip_path` **or** a non-empty `frame_paths` list.
 - All file paths must stay inside the configured `SHARED_STORAGE_ROOT` (no `..` traversal or external symlinks).
 
@@ -30,10 +32,11 @@
 | Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `event_id` | `string` | Yes | Matches input `event_id` for idempotent SQL update. |
-| `event_type` | `string` enum | Yes | Echoed from input: `"fight"`, `"fall"`, or `"normal_scene"`. |
+| `event_type` | `string` enum | Yes | Echoed from input: `"fight"`, `"fall"`, `"abandoned_object"`, or `"normal_scene"`. |
 | `zone_id` | `string \| null` | No | Echoed from input `zone_id`. |
-| `is_fight` | `bool` | Yes | Final fight flag (`false` whenever `status == "error"`). |
-| `is_fall` | `bool` | Yes | Final fall flag (`false` whenever `status == "error"`). |
+| `is_fight` | `bool` | Yes | Final fight flag (echoed from input; `false` whenever `status == "error"`). |
+| `is_fall` | `bool` | Yes | Final fall flag (echoed from input; `false` whenever `status == "error"`). |
+| `is_abandoned_object` | `bool` | Yes | Final abandoned-object flag (echoed from input; `false` whenever `status == "error"`). |
 | `status` | `string` enum | Yes | Execution status: `"ok"` or `"error"`. |
 | `response_type` | `string` enum | Yes | Explicit response classification: `"ok"`, `"domain_error"`, or `"infra_error"`. |
 | `description` | `string \| null` | Conditional | Merged timestamped timeline string (e.g., `"[0.0s - 6.0s] ...\n[6.0s - 12.0s] ..."`). Non-empty when `"ok"`, `null` when `"error"`. |
@@ -110,6 +113,7 @@
   "event_type": "fight",
   "is_fight": true,
   "is_fall": false,
+  "is_abandoned_object": false,
   "clip_path": "/shared/evidence/zone-lobby-01/evt-1042.mp4",
   "frame_paths": [],
   "zone_id": "zone-lobby-01",
@@ -126,6 +130,7 @@
   "zone_id": "zone-lobby-01",
   "is_fight": true,
   "is_fall": false,
+  "is_abandoned_object": false,
   "status": "ok",
   "response_type": "ok",
   "description": "[0.0s - 6.0s] Two individuals argue and shove each other near the main lobby entrance.\n[6.0s - 9.0s] A third person steps between them and separates both individuals.",
@@ -205,6 +210,7 @@
   "zone_id": "zone-corridor-02",
   "is_fight": false,
   "is_fall": false,
+  "is_abandoned_object": false,
   "status": "error",
   "response_type": "domain_error",
   "description": null,

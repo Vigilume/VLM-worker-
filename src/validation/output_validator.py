@@ -76,8 +76,8 @@ class OutputValidator:
                 fail("status=error requires description=null")
             if output.segments or output.chunks:
                 fail("status=error requires empty segments and chunks")
-            if output.is_fight or output.is_fall:
-                fail("status=error requires is_fight=false and is_fall=false")
+            if output.is_fight or output.is_fall or output.is_abandoned_object:
+                fail("status=error requires is_fight=false, is_fall=false, and is_abandoned_object=false")
             if not output.error or not output.error.strip():
                 fail("status=error requires a non-empty error")
 
@@ -89,7 +89,7 @@ class OutputValidator:
             event_id=expected_event_id,
             event_type=expected_event_type or output.event_type,
             zone_id=output.zone_id,
-            is_fight=False, is_fall=False, status=OutputStatus.ERROR,
+            is_fight=False, is_fall=False, is_abandoned_object=False, status=OutputStatus.ERROR,
             description=None, segments=[], chunks=[],
             model_version=output.model_version.strip() or "unknown",
             error=f"Internal output contract violation: {reason}",

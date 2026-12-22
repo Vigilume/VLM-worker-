@@ -63,14 +63,18 @@ def main() -> None:
 
     jobs = [
         {"event_id": "evt-demo-fight-001", "event_type": "fight", "is_fight": True, "is_fall": False,
-         "clip_path": "zone-lobby-01/evt-demo-fight.mp4", "frame_paths": [], "zone_id": "zone-lobby-01", "max_frames": None},
+         "is_abandoned_object": False, "clip_path": "zone-lobby-01/evt-demo-fight.mp4", "frame_paths": [],
+         "zone_id": "zone-lobby-01", "max_frames": None},
         {"event_id": "evt-demo-fall-002", "event_type": "fall", "is_fight": False, "is_fall": True,
-         "clip_path": "zone-corridor-02/evt-demo-fall.mp4", "zone_id": "zone-corridor-02"},
+         "is_abandoned_object": False, "clip_path": "zone-corridor-02/evt-demo-fall.mp4",
+         "zone_id": "zone-corridor-02"},
         {"event_id": "evt-demo-scene-003", "event_type": "normal_scene", "is_fight": False, "is_fall": False,
-         "clip_path": None, "frame_paths": [f"zone-parking-03/frame_{i:02d}.jpg" for i in range(6)],
+         "is_abandoned_object": False, "clip_path": None,
+         "frame_paths": [f"zone-parking-03/frame_{i:02d}.jpg" for i in range(6)],
          "zone_id": "zone-parking-03", "max_frames": 6},
         {"event_id": "evt-demo-missing-004", "event_type": "fall", "is_fight": False, "is_fall": True,
-         "clip_path": "zone-corridor-02/does-not-exist.mp4", "zone_id": "zone-corridor-02"},
+         "is_abandoned_object": False, "clip_path": "zone-corridor-02/does-not-exist.mp4",
+         "zone_id": "zone-corridor-02"},
         "{ this is a poison message without event_id",
     ]
     Path(args.jobs).parent.mkdir(parents=True, exist_ok=True)

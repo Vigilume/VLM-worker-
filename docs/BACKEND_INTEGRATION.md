@@ -151,6 +151,7 @@ rabbitmqctl set_permissions -p / vlm-worker '^vlm\.(jobs|results)$' '^amq\.defau
   "event_type": "fight",
   "is_fight": true,
   "is_fall": false,
+  "is_abandoned_object": false,
   "clip_path": "zone-lobby-01/2026/12/17/evt-1043.mp4",
   "frame_paths": [],
   "zone_id": "zone-lobby-01",
@@ -158,8 +159,9 @@ rabbitmqctl set_permissions -p / vlm-worker '^vlm\.(jobs|results)$' '^amq\.defau
 }
 ```
 
-Validation is **strict**: booleans must be JSON `true`/`false`, `event_type` must be one of
-`fight | fall | normal_scene`, fight/fall need a `clip_path`, and `normal_scene` needs a `clip_path` **or**
+Validation is **strict**: booleans must be JSON `true`/`false` (at most one of `is_fight`, `is_fall`,
+`is_abandoned_object` can be `true`), `event_type` must be one of
+`fight | fall | abandoned_object | normal_scene`, fight/fall/abandoned_object need a `clip_path`, and `normal_scene` needs a `clip_path` **or**
 `frame_paths`. Extra fields are ignored. Full rules: [`VLM_CONTRACT.md`](./VLM_CONTRACT.md) §1.
 
 ### Message properties
@@ -180,7 +182,7 @@ using System.Text.Json;
 using RabbitMQ.Client;
 
 public sealed record VlmJob(
-    string EventId, string EventType, bool IsFight, bool IsFall,
+    string EventId, string EventType, bool IsFight, bool IsFall, bool IsAbandonedObject,
     string? ClipPath, IReadOnlyList<string>? FramePaths, string? ZoneId, int? MaxFrames);
 
 static readonly JsonSerializerOptions SnakeCase = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
@@ -211,7 +213,7 @@ conn = pika.BlockingConnection(pika.URLParameters("amqp://backend:***@rabbitmq:5
 ch = conn.channel()
 ch.confirm_delivery()
 job = {"event_id": "evt-1043", "event_type": "fall", "is_fight": False, "is_fall": True,
-       "clip_path": "zone-corridor-02/evt-1043.mp4", "zone_id": "zone-corridor-02"}
+       "is_abandoned_object": False, "clip_path": "zone-corridor-02/evt-1043.mp4", "zone_id": "zone-corridor-02"}
 ch.basic_publish(exchange="", routing_key="vlm.jobs", body=json.dumps(job).encode("utf-8"), mandatory=True,
                  properties=pika.BasicProperties(delivery_mode=2, content_type="application/json",
                                                  message_id=job["event_id"], correlation_id=job["event_id"]))
@@ -231,7 +233,7 @@ ch.basic_publish(exchange="", routing_key="vlm.jobs", body=json.dumps(job).encod
 ```json
 {
   "event_id": "evt-1043", "event_type": "fight", "zone_id": "zone-lobby-01",
-  "is_fight": true, "is_fall": false, "status": "ok", "response_type": "ok",
+  "is_fight": true, "is_fall": false, "is_abandoned_object": false, "status": "ok", "response_type": "ok",
   "description": "[0.0s - 6.0s] Two men argue and one shoves the other.\n[6.0s - 9.0s] A guard separates them.",
   "segments": [ { "group_index": 0, "event_type": "fight", "start_s": 0.0, "end_s": 6.0, "chunk_count": 2,
                   "summary_text": "Two men argue and one shoves the other.", "was_summarized_by_llm": true },
@@ -258,7 +260,7 @@ ch.basic_publish(exchange="", routing_key="vlm.jobs", body=json.dumps(job).encod
 | `domain_error` | `error` | the job itself is bad: missing/corrupt file, path outside storage, contract violation, model name/key wrong (HTTP 4xx) | mark **FAILED**, show `error`; **do not retry automatically** (same input = same error) |
 | `infra_error` | `error` | the GPU server failed on all 3 attempts | mark **FAILED_RETRYABLE**; you may publish the same job again later (same `event_id`) when the GPU is healthy |
 
-On error results `is_fight`/`is_fall` are always `false`, `segments`/`chunks` are `[]` and `description` is `null`.
+On error results `is_fight`/`is_fall`/`is_abandoned_object` are always `false`, `segments`/`chunks` are `[]` and `description` is `null`.
 Keep the upstream Perception flags from your own event row; do not overwrite them with these.
 
 ### Idempotency (important)

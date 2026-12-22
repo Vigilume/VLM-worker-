@@ -52,7 +52,7 @@ async def main() -> int:
         enc = FrameEncoder(cfg.preprocessing.max_image_side, cfg.preprocessing.jpeg_quality)
         jpeg = enc.resize_and_encode(test_frame(args.image))
         job = VLMInput(event_id="smoke", event_type=EventType.FIGHT, is_fight=True, is_fall=False,
-                       clip_path="smoke.mp4", zone_id="zone-smoke")
+                       is_abandoned_object=False, clip_path="smoke.mp4", zone_id="zone-smoke")
         factory = PromptFactory()
         resp = await vision.generate_vision([jpeg] * args.frames, factory.get_chunk_builder(job.event_type).build(job))
         print(f"\nPass 1 ({args.frames} frames): {resp.latency_ms:.0f} ms, prompt={resp.prompt_tokens} "

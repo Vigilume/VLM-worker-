@@ -23,7 +23,7 @@ This repository (`VLM worker`) is the **Vision-Language Model (VLM) Worker** ser
 The VLM Worker enriches detected surveillance events asynchronously in the background without blocking live operator alerts:
 
 1. **Consumes** event jobs from RabbitMQ (`vlm.jobs`, `prefetch=1`) — or local JSON files during development (`QUEUE_MODE=local_json`).
-2. **Validates** incoming UTF-8 JSON bytes into a frozen Pydantic v2 `VLMInput` model (`fight`, `fall`, `normal_scene` with `zone_id`).
+2. **Validates** incoming UTF-8 JSON bytes into a frozen Pydantic v2 `VLMInput` model (`fight`, `fall`, `abandoned_object`, `normal_scene` with `is_fight`, `is_fall`, `is_abandoned_object`, and `zone_id`).
 3. **Loads & Chunks** recorded clips from Shared Storage using **PyAV (FFmpeg)** into **3-second chunks @ 8 FPS** (`MAX_IMAGE_SIDE=896`, `JPEG_QUALITY=92`, tails `< 0.5s` merged).
 4. **Pass 1 — Chunk Descriptions:** Sends sequential multimodal requests per chunk to the separated **`vLLM` GPU Server** (`Qwen3.5-27B` prod / `Qwen3-VL-8B` dev).
 5. **CPU Semantic Merging:** Groups consecutive semantically similar chunk descriptions with matching per-chunk `event_type` using startup-preloaded **BERTScore F1 on CPU (`>= 0.30`, baseline-rescaled)** so GPU KV-Cache stays 100% protected.

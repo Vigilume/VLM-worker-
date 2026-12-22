@@ -27,8 +27,8 @@ ERR = OutputAssembler("m:v1").build_error("evt-1043", "Clip file not found", MET
 
 def test_serializer_adds_response_type_in_contract_order():
     data = json.loads(serialize_output(ERR, ResponseType.DOMAIN_ERROR))
-    assert list(data)[:8] == ["event_id", "event_type", "zone_id", "is_fight", "is_fall", "status",
-                              "response_type", "description"]
+    assert list(data)[:9] == ["event_id", "event_type", "zone_id", "is_fight", "is_fall",
+                              "is_abandoned_object", "status", "response_type", "description"]
     assert data["response_type"] == "domain_error" and data["status"] == "error"
 
 

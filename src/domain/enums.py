@@ -9,6 +9,7 @@ class EventType(str, Enum):
 
     FIGHT = "fight"
     FALL = "fall"
+    ABANDONED_OBJECT = "abandoned_object"
     NORMAL_SCENE = "normal_scene"
 
 

@@ -44,6 +44,7 @@ class VLMInput(BaseModel):
     event_type: EventType
     is_fight: bool
     is_fall: bool
+    is_abandoned_object: bool
     clip_path: Optional[str] = None
     frame_paths: list[str] = Field(default_factory=list)
     zone_id: Optional[str] = None
@@ -75,7 +76,9 @@ class VLMInput(BaseModel):
 
     @model_validator(mode="after")
     def _check_media_route(self) -> "VLMInput":
-        if self.event_type in (EventType.FIGHT, EventType.FALL):
+        if sum((self.is_fight, self.is_fall, self.is_abandoned_object)) > 1:
+            raise ValueError("at most one of is_fight, is_fall, and is_abandoned_object can be true")
+        if self.event_type in (EventType.FIGHT, EventType.FALL, EventType.ABANDONED_OBJECT):
             if not self.clip_path:
                 raise ValueError(f"event_type '{self.event_type.value}' requires a non-empty clip_path")
         elif not self.clip_path and not self.frame_paths:
@@ -130,6 +133,7 @@ class VLMOutput(_FrozenOut):
     zone_id: Optional[str] = None
     is_fight: bool
     is_fall: bool
+    is_abandoned_object: bool
     status: OutputStatus
     description: Optional[str] = None
     segments: list[SegmentSummary] = Field(default_factory=list)

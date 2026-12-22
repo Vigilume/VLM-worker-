@@ -9,8 +9,8 @@ from ..domain.enums import OutputStatus, ResponseType
 from ..domain.models import SendReceipt, VLMOutput
 
 # Key order of the published JSON (matches docs/VLM_CONTRACT.md section 2.A)
-_KEY_ORDER = ("event_id", "event_type", "zone_id", "is_fight", "is_fall", "status", "response_type",
-              "description", "segments", "chunks", "model_version", "error", "metadata")
+_KEY_ORDER = ("event_id", "event_type", "zone_id", "is_fight", "is_fall", "is_abandoned_object", "status",
+              "response_type", "description", "segments", "chunks", "model_version", "error", "metadata")
 
 
 class SerializationError(ValueError):
