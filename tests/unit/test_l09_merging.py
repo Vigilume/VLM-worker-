@@ -36,7 +36,7 @@ def test_l9_tc01_early_return_without_scoring():
 
 def test_l9_tc02_reference_example():
     # pairs: 0-1 = 0.86 (same type), 1-2 type change, 2-3 = 0.81, 3-4 = 0.47
-    groups, scorer = _merge([F, F, A, A, A], [0.86, 0.95, 0.81, 0.47])
+    groups, scorer = _merge([F, F, A, A, A], [0.86, 0.95, 0.81, 0.47], similarity_threshold=0.65)
     assert _shape(groups) == [[0, 1], [2, 3], [4]]
     assert [(g.start_s, g.end_s) for g in groups] == [(0.0, 6.0), (6.0, 12.0), (12.0, 15.0)]
     assert [g.group_index for g in groups] == [0, 1, 2]
@@ -46,13 +46,20 @@ def test_l9_tc02_reference_example():
 
 
 def test_l9_tc03_threshold_inclusive():
-    groups, _ = _merge([F, F], [0.65])
+    groups, _ = _merge([F, F], [0.30])
     assert _shape(groups) == [[0, 1]]
 
 
 def test_l9_tc04_just_below_threshold_splits():
-    groups, _ = _merge([F, F], [0.649])
+    groups, _ = _merge([F, F], [0.299])
     assert _shape(groups) == [[0], [1]]
+
+
+def test_l9_three_phase_event_type_split_with_rescaled_scores():
+    # Realistic rescaled BERTScore F1 (0.32..0.45) across a normal -> fight -> normal clip
+    groups, _ = _merge([N, N, F, F, F, N, N], [0.36, 0.42, 0.34, 0.38, 0.41, 0.33])
+    assert _shape(groups) == [[0, 1], [2, 3, 4], [5, 6]]
+    assert [g.event_type for g in groups] == [N, F, N]
 
 
 def test_l9_tc05_type_change_always_splits():

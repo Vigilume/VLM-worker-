@@ -15,7 +15,7 @@ Layer 2 is the **first gate inside the VLM Worker Engine**. Because RabbitMQ tre
 | Decoding raw UTF-8 JSON bytes & checking JSON syntax | Reading RabbitMQ headers or calling `ACK`/`NACK`/`reject` (**Layer 1**) |
 | Extracting & verifying `event_id` first (Poison vs. Domain error split) | Checking if the file actually exists on disk or is readable (**Layer 3**) |
 | Validating all fields & types via **Pydantic v2** into an attribute-only `VLMInput` model | Chunking, FPS sampling, or frame resizing (**Layer 4**) |
-| Cross-field media rules (`fight`/`fall` → `clip_path`; `normal_scene` → `clip_path` or `frame_paths`) | Chunk duration (`3s`) and FPS (`8`) settings (owned by Worker `.env` config) |
+| Cross-field media & flag rules (`fight`/`fall`/`abandoned_object` → `clip_path`; `normal_scene` → `clip_path` or `frame_paths`; at most one flag `true`) | Chunk duration (`3s`) and FPS (`8`) settings (owned by Worker `.env` config) |
 | Path syntax & security guards (non-empty, no `..` traversal, allowed media extensions) | |
 | Raising `PoisonMessageError` or `InputContractError` with clear field-level reasons | |
 
@@ -24,9 +24,10 @@ Layer 2 is the **first gate inside the VLM Worker Engine**. Because RabbitMQ tre
 ## 2. Locked Design Decisions
 
 1. **Event Types & Media Presence (No Separate `recording` Type):**
-   - Supported `event_type` values remain **`fight`**, **`fall`**, and **`normal_scene`**. Recording videos live on disk/storage and are referenced by `clip_path`.
+   - Supported `event_type` values are **`fight`**, **`fall`**, **`abandoned_object`**, and **`normal_scene`**. Recording videos live on disk/storage and are referenced by `clip_path`.
+   - At most **one** of `is_fight`, `is_fall`, and `is_abandoned_object` may be `true` in a single job.
    - Every valid event must provide its required media source:
-     - `fight` / `fall` → non-empty `clip_path` (video extension: `.mp4`, `.avi`, `.mkv`, `.mov`).
+     - `fight` / `fall` / `abandoned_object` → non-empty `clip_path` (video extension: `.mp4`, `.avi`, `.mkv`, `.mov`).
      - `normal_scene` → **either** non-empty `clip_path` (video) **or** non-empty `frame_paths` (images: `.jpg`, `.jpeg`, `.png`) — both modes are valid as long as at least one is provided.
 2. **Attribute-Only Pydantic v2 Event Model (`VLMInput`):**
    - `VLMInput` is a frozen **Pydantic v2 `BaseModel`** containing only typed data attributes (no business logic or I/O methods). Incoming JSON keys (such as `clip_path`, `frame_paths`, `event_id`) map directly to typed model attributes.
@@ -45,10 +46,11 @@ Layer 2 is the **first gate inside the VLM Worker Engine**. Because RabbitMQ tre
 | Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `event_id` | `string` | Yes | Unique identifier for the surveillance event; echoed in `VLMOutput` for correlation. Checked first (missing/empty triggers `PoisonMessageError`). |
-| `event_type` | `EventType` (`string` enum) | Yes | Category of the detected event: `"fight"`, `"fall"`, or `"normal_scene"`. |
+| `event_type` | `EventType` (`string` enum) | Yes | Category of the detected event: `"fight"`, `"fall"`, `"abandoned_object"`, or `"normal_scene"`. |
 | `is_fight` | `bool` | Yes | Upstream Perception flag indicating whether a fight was detected (strict boolean). |
 | `is_fall` | `bool` | Yes | Upstream Perception flag indicating whether a fall was detected (strict boolean). |
-| `clip_path` | `string \| null` | Conditional | Path to the recorded video clip (`.mp4`, `.avi`, `.mkv`, `.mov`). Required for `fight`/`fall`; optional for `normal_scene` if `frame_paths` is provided. Must not contain `..`. |
+| `is_abandoned_object` | `bool` | Yes | Upstream Perception flag indicating whether an abandoned object was detected (strict boolean). |
+| `clip_path` | `string \| null` | Conditional | Path to the recorded video clip (`.mp4`, `.avi`, `.mkv`, `.mov`). Required for `fight`/`fall`/`abandoned_object`; optional for `normal_scene` if `frame_paths` is provided. Must not contain `..`. |
 | `frame_paths` | `list[string]` | Conditional | List of pre-extracted image paths (`.jpg`, `.jpeg`, `.png`). Optional for `normal_scene` (required only if `clip_path` is null). Each path must be non-empty with no `..`. |
 | `zone_id` | `string \| null` | No | Optional camera zone identifier (e.g., `"zone-lobby-01"`) used to ground the VLM prompt and output context. |
 | `max_frames` | `int \| null` | No | Optional upper limit on sampled frames (`> 0`); falls back to Worker config when omitted. |
@@ -63,6 +65,7 @@ classDiagram
         <<enumeration>>
         FIGHT = "fight"
         FALL = "fall"
+        ABANDONED_OBJECT = "abandoned_object"
         NORMAL_SCENE = "normal_scene"
     }
 
@@ -72,6 +75,7 @@ classDiagram
         +EventType event_type
         +bool is_fight
         +bool is_fall
+        +bool is_abandoned_object
         +string? clip_path
         +list~string~ frame_paths
         +string? zone_id

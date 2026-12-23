@@ -376,6 +376,7 @@ mkdir -p samples/evidence/zone-lobby-01 samples/evidence/zone-corridor-02 sample
     "event_type": "fight",
     "is_fight": true,
     "is_fall": false,
+    "is_abandoned_object": false,
     "clip_path": "zone-lobby-01/evt-1001.mp4",
     "zone_id": "zone-lobby-01"
   },
@@ -384,14 +385,25 @@ mkdir -p samples/evidence/zone-lobby-01 samples/evidence/zone-corridor-02 sample
     "event_type": "fall",
     "is_fight": false,
     "is_fall": true,
+    "is_abandoned_object": false,
     "clip_path": "zone-corridor-02/evt-1002.mp4",
     "zone_id": "zone-corridor-02"
   },
   {
     "event_id": "evt-1003",
+    "event_type": "abandoned_object",
+    "is_fight": false,
+    "is_fall": false,
+    "is_abandoned_object": true,
+    "clip_path": "zone-corridor-02/evt-1003.mp4",
+    "zone_id": "zone-corridor-02"
+  },
+  {
+    "event_id": "evt-1004",
     "event_type": "normal_scene",
     "is_fight": false,
     "is_fall": false,
+    "is_abandoned_object": false,
     "clip_path": null,
     "frame_paths": ["zone-parking-03/frame_00.jpg", "zone-parking-03/frame_01.jpg"],
     "zone_id": "zone-parking-03",
@@ -407,9 +419,9 @@ Then set `LOCAL_JOBS_FILE=./samples/my_jobs.json` in `.env`.
 | Field | Rule |
 | :--- | :--- |
 | `event_id` | required, unique; it becomes the result file name `outputs/results/<event_id>.json` |
-| `event_type` | `"fight"`, `"fall"` or `"normal_scene"` |
-| `is_fight`, `is_fall` | real JSON booleans `true` / `false` (not `"true"`, not `1`) |
-| `clip_path` | **required for fight and fall**; relative to `SHARED_STORAGE_ROOT`; `.mp4/.avi/.mkv/.mov`; no `..` |
+| `event_type` | `"fight"`, `"fall"`, `"abandoned_object"` or `"normal_scene"` |
+| `is_fight`, `is_fall`, `is_abandoned_object` | real JSON booleans `true` / `false` (not `"true"`, not `1`); at most one may be `true` |
+| `clip_path` | **required for fight, fall, and abandoned_object**; relative to `SHARED_STORAGE_ROOT`; `.mp4/.avi/.mkv/.mov`; no `..` |
 | `frame_paths` | for `normal_scene` without a clip; `.jpg/.jpeg/.png` |
 | `zone_id` | optional; it is shown to the model and copied into the result |
 | `max_frames` | optional cap for `frame_paths` (default `DEFAULT_MAX_FRAMES=16`) |
@@ -484,6 +496,7 @@ descriptions of your clip):
   "zone_id": "zone-lobby-01",
   "is_fight": true,
   "is_fall": false,
+  "is_abandoned_object": false,
   "status": "ok",
   "response_type": "ok",
   "description": "[0.0s - 9.0s] Two people move across the lobby and then separate.",

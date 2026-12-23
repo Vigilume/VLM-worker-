@@ -36,12 +36,15 @@ def media(storage_root):
 async def test_full_local_run_all_job_kinds(tmp_path, media):
     _jobs(tmp_path, [
         {"event_id": "evt-fight", "event_type": "fight", "is_fight": True, "is_fall": False,
-         "clip_path": "zone-lobby-01/fight.mp4", "zone_id": "zone-lobby-01"},
+         "is_abandoned_object": False, "clip_path": "zone-lobby-01/fight.mp4", "zone_id": "zone-lobby-01"},
         {"event_id": "evt-fall", "event_type": "fall", "is_fight": False, "is_fall": True,
-         "clip_path": "zone-corridor-02/fall.mp4"},
+         "is_abandoned_object": False, "clip_path": "zone-corridor-02/fall.mp4"},
+        {"event_id": "evt-abandoned", "event_type": "abandoned_object", "is_fight": False, "is_fall": False,
+         "is_abandoned_object": True, "clip_path": "zone-corridor-02/fall.mp4", "zone_id": "zone-corridor-02"},
         {"event_id": "evt-scene", "event_type": "normal_scene", "is_fight": False, "is_fall": False,
-         "frame_paths": [f"zone-parking-03/f{i}.jpg" for i in range(4)], "max_frames": 4},
-        {"event_id": "evt-missing", "event_type": "fall", "is_fight": False, "is_fall": True, "clip_path": "nope.mp4"},
+         "is_abandoned_object": False, "frame_paths": [f"zone-parking-03/f{i}.jpg" for i in range(4)], "max_frames": 4},
+        {"event_id": "evt-missing", "event_type": "fall", "is_fight": False, "is_fall": True,
+         "is_abandoned_object": False, "clip_path": "nope.mp4"},
         "{poison",
     ])
     with FakeVLLMServer(api_key="test-key") as server:
@@ -52,7 +55,9 @@ async def test_full_local_run_all_job_kinds(tmp_path, media):
         assert await run_worker(cfg, engine=engine) == 0
 
     results = _results(tmp_path)
-    assert set(results) == {"evt-fight", "evt-fall", "evt-scene", "evt-missing"}
+    assert set(results) == {"evt-fight", "evt-fall", "evt-abandoned", "evt-scene", "evt-missing"}
+    abandoned = results["evt-abandoned"]
+    assert abandoned["status"] == "ok" and abandoned["is_abandoned_object"] is True and abandoned["event_type"] == "abandoned_object"
     fight = results["evt-fight"]
     assert fight["status"] == "ok" and fight["response_type"] == "ok"
     assert [c["start_s"] for c in fight["chunks"]] == [0.0, 3.0, 6.0]
@@ -75,12 +80,12 @@ async def test_full_local_run_all_job_kinds(tmp_path, media):
     assert first["model"] == "Qwen/Qwen3-VL-8B-Instruct" and first["max_tokens"] == 200
     assert first["messages"][0]["role"] == "system"
     assert sum(1 for p in first["messages"][1]["content"] if p["type"] == "image_url") == 24
-    assert len(server.vision_requests()) == 3 + 3 + 1 and len(server.text_requests()) == 2
+    assert len(server.vision_requests()) == 3 + 3 + 3 + 1 and len(server.text_requests()) == 3
 
 
 async def test_gpu_outage_pause_and_recover(tmp_path, media):
     _jobs(tmp_path, [{"event_id": "evt-retry", "event_type": "fight", "is_fight": True, "is_fall": False,
-                      "clip_path": "zone-lobby-01/fight.mp4"}])
+                      "is_abandoned_object": False, "clip_path": "zone-lobby-01/fight.mp4"}])
     with FakeVLLMServer() as server:
         server.fail_next_completions = 1      # first chunk request fails with 503
         cfg = make_config(media, tmp_path, vision_inference={"vllm_base_url": server.base_url})
@@ -96,7 +101,7 @@ async def test_gpu_outage_pause_and_recover(tmp_path, media):
 
 async def test_gpu_down_on_every_attempt_gives_infra_error(tmp_path, media):
     _jobs(tmp_path, [{"event_id": "evt-down", "event_type": "fight", "is_fight": True, "is_fall": False,
-                      "clip_path": "zone-lobby-01/fight.mp4"}])
+                      "is_abandoned_object": False, "clip_path": "zone-lobby-01/fight.mp4"}])
     with FakeVLLMServer() as server:
         server.fail_next_completions = 100
         cfg = make_config(media, tmp_path, vision_inference={"vllm_base_url": server.base_url})
@@ -111,7 +116,7 @@ async def test_gpu_down_on_every_attempt_gives_infra_error(tmp_path, media):
 
 async def test_wrong_api_key_is_permanent_domain_error(tmp_path, media):
     _jobs(tmp_path, [{"event_id": "evt-auth", "event_type": "fight", "is_fight": True, "is_fall": False,
-                      "clip_path": "zone-lobby-01/fight.mp4"}])
+                      "is_abandoned_object": False, "clip_path": "zone-lobby-01/fight.mp4"}])
     with FakeVLLMServer(api_key="right") as server:
         cfg = make_config(media, tmp_path, vision_inference={"vllm_base_url": server.base_url, "vllm_api_key": "wrong"})
         cfg = replace(cfg, summary_inference=cfg.vision_inference)

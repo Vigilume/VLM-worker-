@@ -108,7 +108,8 @@ def make_config(storage_root: Optional[Path] = None, tmp_path: Optional[Path] = 
 
 def job_dict(**overrides: Any) -> dict[str, Any]:
     job = {"event_id": "evt-1", "event_type": "fight", "is_fight": True, "is_fall": False,
-           "clip_path": "clip.mp4", "frame_paths": [], "zone_id": "zone-lobby-01", "max_frames": None}
+           "is_abandoned_object": False, "clip_path": "clip.mp4", "frame_paths": [],
+           "zone_id": "zone-lobby-01", "max_frames": None}
     job.update(overrides)
     return job
 

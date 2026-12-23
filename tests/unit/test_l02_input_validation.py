@@ -11,13 +11,17 @@ from tests.conftest import job_bytes, job_dict
 V = InputValidator()
 
 
-@pytest.mark.parametrize("event_type, flags", [("fight", (True, False)), ("fall", (False, True))])
-def test_l2_tc01_valid_fight_or_fall_with_clip(event_type, flags):
+@pytest.mark.parametrize("event_type, flags", [
+    ("fight", (True, False, False)),
+    ("fall", (False, True, False)),
+    ("abandoned_object", (False, False, True)),
+])
+def test_l2_tc01_valid_fight_or_fall_or_abandoned_with_clip(event_type, flags):
     job = V.validate(job_bytes(event_type=event_type, is_fight=flags[0], is_fall=flags[1],
-                               clip_path="/shared/evidence/zone/evt.MP4"))
+                               is_abandoned_object=flags[2], clip_path="/shared/evidence/zone/evt.MP4"))
     assert job.event_type is EventType(event_type)
     assert job.clip_path == "/shared/evidence/zone/evt.MP4"
-    assert (job.is_fight, job.is_fall) == flags
+    assert (job.is_fight, job.is_fall, job.is_abandoned_object) == flags
     with pytest.raises(Exception):
         job.event_id = "changed"  # frozen
 
@@ -54,11 +58,23 @@ def test_l2_tc05_unknown_event_type_is_contract_error():
 
 @pytest.mark.parametrize("over", [
     {"event_type": "fight", "clip_path": None},
-    {"event_type": "fall", "clip_path": "  "},
-    {"event_type": "normal_scene", "clip_path": None, "frame_paths": []},
+    {"event_type": "fall", "is_fight": False, "is_fall": True, "clip_path": "  "},
+    {"event_type": "abandoned_object", "is_fight": False, "is_abandoned_object": True, "clip_path": None},
+    {"event_type": "normal_scene", "is_fight": False, "clip_path": None, "frame_paths": []},
 ])
 def test_l2_tc06_missing_media_for_event_type(over):
     with pytest.raises(InputContractError, match="requires"):
+        V.validate(job_bytes(**over))
+
+
+@pytest.mark.parametrize("over", [
+    {"is_fight": True, "is_fall": True},
+    {"is_fight": True, "is_abandoned_object": True},
+    {"is_fall": True, "is_abandoned_object": True, "is_fight": False},
+    {"is_fight": True, "is_fall": True, "is_abandoned_object": True},
+])
+def test_l2_multiple_true_flags_rejected(over):
+    with pytest.raises(InputContractError, match="at most one"):
         V.validate(job_bytes(**over))
 
 
@@ -79,8 +95,8 @@ def test_l2_tc07_traversal_or_bad_extension(over):
 
 
 @pytest.mark.parametrize("over", [
-    {"is_fight": "yes"}, {"is_fall": 1}, {"max_frames": 0}, {"max_frames": -3}, {"max_frames": 2.5},
-    {"zone_id": 42}, {"frame_paths": "a.jpg"}, {"clip_path": 7},
+    {"is_fight": "yes"}, {"is_fall": 1}, {"is_abandoned_object": "false"}, {"max_frames": 0},
+    {"max_frames": -3}, {"max_frames": 2.5}, {"zone_id": 42}, {"frame_paths": "a.jpg"}, {"clip_path": 7},
 ])
 def test_l2_tc08_wrong_field_types(over):
     with pytest.raises(InputContractError):

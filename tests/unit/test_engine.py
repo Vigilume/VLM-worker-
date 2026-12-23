@@ -27,7 +27,7 @@ async def test_eng_tc01_happy_path(storage_root, clip9):
                                  text_script=["Two people argue and one shoves the other."],
                                  prompt_tokens=11_000, completion_tokens=60)
     sender = MockResultSender()
-    engine = build_engine(cfg, vision=vision, scorer=MockSimilarityScorer([0.9, 0.3]), sender=sender)
+    engine = build_engine(cfg, vision=vision, scorer=MockSimilarityScorer([0.9, 0.15]), sender=sender)
     disposition = await engine.handle(msg(job_bytes(clip_path="zone-lobby-01/evt.mp4")))
     assert disposition is EngineDisposition.ACK
     assert sender.response_types == [ResponseType.OK] and sender.correlation_ids == ["corr-1"]
@@ -40,7 +40,7 @@ async def test_eng_tc01_happy_path(storage_root, clip9):
     meta = data["metadata"]
     assert meta["total_chunks"] == 3 and meta["merged_groups"] == 2 and meta["clip_duration_s"] == pytest.approx(9.0, abs=0.1)
     assert meta["total_prompt_tokens"] == 4 * 11_000 and meta["total_completion_tokens"] == 4 * 60  # 3 pass-1 + 1 pass-2
-    assert data["model_version"] == "qwen3-vl-8b-instruct:v1"
+    assert data["model_version"] == "qwen3-vl-8b-instruct:v2"
     assert [n for n, _ in vision.vision_calls] == [24, 24, 24]
 
 
@@ -60,7 +60,38 @@ async def test_eng_tc02_split_providers(storage_root, clip9):
     meta = sender.last_json()["metadata"]
     assert (meta["vision_provider"], meta["summary_provider"], meta["summary_model"]) == ("VLLM", "GEMINI", "gemini-2.5-flash")
     assert meta["total_estimated_cost_usd"] == pytest.approx(3 * 0.018 + (1_000 * 0.3 + 100 * 2.5) / 1e6)
-    assert sender.last_json()["model_version"] == "qwen3-vl-8b-instruct+gemini-2.5-flash:v1"
+    assert sender.last_json()["model_version"] == "qwen3-vl-8b-instruct+gemini-2.5-flash:v2"
+
+
+async def test_eng_per_chunk_classification_splits_three_phases(storage_root):
+    write_video(storage_root / "zone-lobby-01/three_phase.mp4", 15.0, 10)
+    cfg = make_config(storage_root)
+    vision = MockInferenceClient(
+        cfg.vision_inference,
+        vision_script=[
+            '{"event_type": "normal_scene", "description": "People walk calmly through the lobby."}',
+            '{"event_type": "normal_scene", "description": "People continue walking near the entrance."}',
+            '{"event_type": "fight", "description": "Two men shove and punch each other."}',
+            '{"event_type": "fight", "description": "The two men keep grappling near the door."}',
+            '{"event_type": "normal_scene", "description": "A security guard separates them and calm returns."}',
+        ],
+        text_script=[
+            "People walk calmly through the lobby near the entrance.",
+            "Two men shove, punch, and grapple with each other near the door.",
+        ],
+    )
+    sender = MockResultSender()
+    # Realistic rescaled F1 scores (all >= 0.30); event_type transitions drive the 3-phase split
+    engine = build_engine(cfg, vision=vision, scorer=MockSimilarityScorer([0.38, 0.42, 0.35, 0.40]), sender=sender)
+    disposition = await engine.handle(msg(job_bytes(clip_path="zone-lobby-01/three_phase.mp4")))
+    assert disposition is EngineDisposition.ACK
+    data = sender.last_json()
+    assert data["status"] == "ok"
+    assert data["event_type"] == "fight"  # top-level Backend contract echoed from job
+    assert [s["event_type"] for s in data["segments"]] == ["normal_scene", "fight", "normal_scene"]
+    assert [s["chunk_count"] for s in data["segments"]] == [2, 2, 1]
+    assert [(s["start_s"], s["end_s"]) for s in data["segments"]] == [(0.0, 6.0), (6.0, 12.0), (12.0, 15.0)]
+    assert [c["event_type"] for c in data["chunks"]] == ["normal_scene", "normal_scene", "fight", "fight", "normal_scene"]
 
 
 @pytest.mark.parametrize("body", [b"{bad json", json.dumps({"event_type": "fight"}).encode(), b""])

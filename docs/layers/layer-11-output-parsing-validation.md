@@ -32,7 +32,7 @@ Layer 11 is the **final preparation and safety gate** before any result leaves t
    - Verifies:
      - `event_id` and `event_type` match the original `VLMInput`.
      - If `status == "ok"`: `description` is non-empty, `segments` is non-empty, and `error` is `null`.
-     - If `status == "error"`: `description` is `null`, `segments` is `[]`, `is_fight` and `is_fall` are `false`, and `error` is non-empty.
+     - If `status == "error"`: `description` is `null`, `segments` is `[]`, `is_fight`, `is_fall`, and `is_abandoned_object` are `false`, and `error` is non-empty.
      - `model_version` is non-empty; all numeric telemetry fields are `>= 0`.
 4. **Safe Fallback on Internal Contract Bug:**
    - If `OutputValidator` detects a violation (a Worker bug), Layer 11 logs loudly at `ERROR` level and replaces the payload with a safe, validated `VLMOutput(status="error", error="Internal output contract violation: ...")` so **Layer 12 never publishes invalid JSON** to RabbitMQ.
@@ -46,10 +46,11 @@ Layer 11 is the **final preparation and safety gate** before any result leaves t
 | Field | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `event_id` | `string` | Yes | Unique event identifier echoed from `VLMInput.event_id` for SQL correlation. |
-| `event_type` | `EventType` (`string` enum) | Yes | Event category echoed from input: `"fight"`, `"fall"`, or `"normal_scene"`. |
+| `event_type` | `EventType` (`string` enum) | Yes | Event category echoed from input: `"fight"`, `"fall"`, `"abandoned_object"`, or `"normal_scene"`. |
 | `zone_id` | `string \| null` | No | Camera zone identifier echoed from `VLMInput.zone_id` (e.g., `"zone-lobby-01"`). |
 | `is_fight` | `bool` | Yes | Final fight flag (`input.is_fight` in description mode; always `false` when `status="error"`). |
 | `is_fall` | `bool` | Yes | Final fall flag (`input.is_fall` in description mode; always `false` when `status="error"`). |
+| `is_abandoned_object` | `bool` | Yes | Final abandoned-object flag (`input.is_abandoned_object` in description mode; always `false` when `status="error"`). |
 | `status` | `OutputStatus` (`"ok" \| "error"`) | Yes | Terminal processing status of the VLM job. |
 | `description` | `string \| null` | Conditional | Merged timestamped timeline string (e.g., `"[0.0s - 6.0s] ...\n[6.0s - 12.0s] ..."`). Required when `"ok"`, `null` when `"error"`. |
 | `segments` | `list[SegmentSummary]` | Yes | Ordered structured list of merged & summarized activity segments. Non-empty when `"ok"`, empty `[]` when `"error"`. |
@@ -158,6 +159,7 @@ classDiagram
         +string? zone_id
         +bool is_fight
         +bool is_fall
+        +bool is_abandoned_object
         +OutputStatus status
         +string? description
         +list~SegmentSummary~ segments

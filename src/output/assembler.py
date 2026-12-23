@@ -58,7 +58,8 @@ class OutputAssembler:
         chunk_rows.sort(key=lambda c: c.chunk_index)
         return VLMOutput(
             event_id=job.event_id, event_type=job.event_type, zone_id=job.zone_id,
-            is_fight=job.is_fight, is_fall=job.is_fall, status=OutputStatus.OK,
+            is_fight=job.is_fight, is_fall=job.is_fall, is_abandoned_object=job.is_abandoned_object,
+            status=OutputStatus.OK,
             description=self.format_timestamped_description(segments),
             segments=segments, chunks=chunk_rows, model_version=self.model_version, error=None, metadata=meta,
         )
@@ -72,7 +73,8 @@ class OutputAssembler:
         zone_id: Optional[str] = None,
     ) -> VLMOutput:
         return VLMOutput(
-            event_id=event_id, event_type=event_type, zone_id=zone_id, is_fight=False, is_fall=False,
+            event_id=event_id, event_type=event_type, zone_id=zone_id,
+            is_fight=False, is_fall=False, is_abandoned_object=False,
             status=OutputStatus.ERROR, description=None, segments=[], chunks=[],
             model_version=self.model_version, error=(error_reason or "Unknown error").strip() or "Unknown error",
             metadata=meta,

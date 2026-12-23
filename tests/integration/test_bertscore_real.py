@@ -68,7 +68,8 @@ def test_cli_entrypoint_end_to_end(tmp_path, tiny_scorer):
     write_video(evidence / "zone-a/clip.mp4", 6.0, 25)
     jobs = tmp_path / "jobs.json"
     jobs.write_text(json.dumps([{"event_id": "evt-cli", "event_type": "fight", "is_fight": True, "is_fall": False,
-                                 "clip_path": "zone-a/clip.mp4", "zone_id": "zone-a"}]), encoding="utf-8")
+                                 "is_abandoned_object": False, "clip_path": "zone-a/clip.mp4",
+                                 "zone_id": "zone-a"}]), encoding="utf-8")
     with FakeVLLMServer() as server:
         env_file = tmp_path / ".env"
         env_file.write_text("\n".join([

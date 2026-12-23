@@ -15,7 +15,7 @@ Layer 5 constructs structured, cache-friendly prompts (`PromptSpec`) for **both 
 | Owns (In Scope) | Does NOT Own (Out of Scope) |
 | :--- | :--- |
 | Holding fixed system prompts (`FIXED_VISION_SYSTEM_PROMPT`, `FIXED_SUMMARY_SYSTEM_PROMPT`) for `vLLM` Automatic Prefix Caching | Encoding JPEG frames or formatting OpenAI JSON messages (**Layer 6**) |
-| Dispatching Pass 1 event heads (`Fight`, `Fall`, `NormalScene`) via `PromptFactory` | Sending HTTP requests to `vLLM` (**Layers 6–8, 10**) |
+| Dispatching Pass 1 event heads (`Fight`, `Fall`, `AbandonedObject`, `NormalScene`) via `PromptFactory` | Sending HTTP requests to `vLLM` (**Layers 6–8, 10**) |
 | Building Pass 2 group summarization prompts via `GroupSummaryPromptBuilder` | Computing BERTScore similarity or grouping chunks (**Layer 9**) |
 | Grounding prompts with `zone_id` and tracking `PROMPT_VERSION` | Attaching or formatting final `[0s–3s]` / `[0s–6s]` timeline timestamps (**Layers 8–11**) |
 | Aligning optional output-format instructions with `WorkerConfig.parser_mode` | Parsing raw VLM output text (**Layers 8, 11**) |
@@ -94,6 +94,11 @@ classDiagram
         #build_user_head(zone_id: string?) string
     }
 
+    class AbandonedObjectPromptHead {
+        <<Concrete Head>>
+        #build_user_head(zone_id: string?) string
+    }
+
     class NormalScenePromptHead {
         <<Concrete Head>>
         #build_user_head(zone_id: string?) string
@@ -116,6 +121,7 @@ classDiagram
     PromptFactory o-- GroupSummaryPromptBuilder : provides for Pass 2
     BaseChunkPromptBuilder <|-- FightPromptHead
     BaseChunkPromptBuilder <|-- FallPromptHead
+    BaseChunkPromptBuilder <|-- AbandonedObjectPromptHead
     BaseChunkPromptBuilder <|-- NormalScenePromptHead
     BaseChunkPromptBuilder ..> PromptSpec : produces (CHUNK_DESCRIPTION)
     GroupSummaryPromptBuilder ..> PromptSpec : produces (GROUP_SUMMARY)

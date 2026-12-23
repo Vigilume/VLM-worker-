@@ -16,7 +16,7 @@ from ..domain.enums import EventType, PromptKind
 from ..domain.exceptions import PromptBuildError, UnknownEventTypeError
 from ..domain.models import ChunkGroup, PromptSpec, VLMInput
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 FIXED_VISION_SYSTEM_PROMPT = (
     "You are a security video analyst for an intelligent surveillance system. "
@@ -27,9 +27,11 @@ FIXED_VISION_SYSTEM_PROMPT = (
     "outside the frames.\n"
     "2. Refer to people neutrally (for example 'a person in a red jacket').\n"
     "3. Focus on actions, movements and interactions, and how they change across the frames.\n"
-    "4. Write 1 to 3 short factual sentences in plain English. No lists, no markdown, no timestamps, "
-    "no frame numbers.\n"
-    "5. If nothing notable happens, say so briefly and describe the scene."
+    "4. First write the description as 1 to 3 short factual sentences in plain English. No lists, no markdown, "
+    "no timestamps, no frame numbers.\n"
+    "5. Then classify this specific segment's event_type based ONLY on what is visibly happening in these frames, "
+    "not what might happen before or after.\n"
+    "6. Return ONLY valid JSON with keys \"description\" and \"event_type\" (in that order) and no extra text."
 )
 
 FIXED_SUMMARY_SYSTEM_PROMPT = (
@@ -38,8 +40,8 @@ FIXED_SUMMARY_SYSTEM_PROMPT = (
     "activity. Merge them into one concise summary.\n"
     "Rules:\n"
     "1. Use only facts present in the descriptions. Do not add new details or speculation.\n"
-    "2. Keep the chronological order of what happened.\n"
-    "3. Write 1 to 2 sentences in plain English. No lists, no markdown, no timestamps, no segment numbers."
+    "2. Remove duplicate or repeated details and keep the chronological order of what happened.\n"
+    "3. Write 1 to 10 sentences in plain English. No lists, no markdown, no timestamps, no segment numbers."
 )
 
 
@@ -73,10 +75,13 @@ class FightPromptHead(BaseChunkPromptBuilder):
     def build_user_head(self, zone_id: Optional[str]) -> str:
         return (
             _zone_line(zone_id)
-            + "The upstream detector flagged a possible fight in this clip. "
+            + "The upstream detector flagged a possible fight somewhere in this clip. "
             "Describe what the people in these frames are doing to each other: any pushing, hitting, kicking, "
             "grabbing, chasing or attempts to separate them, and how many people are involved. "
-            "If no physical aggression is visible in this segment, state that clearly."
+            'Set event_type to "fight" ONLY if clear physical violence or altercation is visible in these '
+            'frames (punching, kicking, hitting, grappling, pushing, brawling); otherwise set event_type to '
+            '"normal_scene" and describe the normal activity briefly.\n'
+            'Return JSON: {"description": "...", "event_type": "fight" or "normal_scene"}'
         )
 
 
@@ -86,10 +91,30 @@ class FallPromptHead(BaseChunkPromptBuilder):
     def build_user_head(self, zone_id: Optional[str]) -> str:
         return (
             _zone_line(zone_id)
-            + "The upstream detector flagged a possible fall in this clip. "
+            + "The upstream detector flagged a possible fall somewhere in this clip. "
             "Describe the posture and movement of the people in these frames: whether someone loses balance, "
             "falls, is lying on the ground, tries to get up, or receives help. "
-            "If no fall is visible in this segment, state that clearly."
+            'Set event_type to "fall" ONLY if a person is actively falling, collapsing, or lying/collapsed on '
+            'the ground in these frames; otherwise set event_type to "normal_scene" and describe the normal '
+            "activity briefly.\n"
+            'Return JSON: {"description": "...", "event_type": "fall" or "normal_scene"}'
+        )
+
+
+class AbandonedObjectPromptHead(BaseChunkPromptBuilder):
+    event_type = EventType.ABANDONED_OBJECT
+
+    def build_user_head(self, zone_id: Optional[str]) -> str:
+        return (
+            _zone_line(zone_id)
+            + "The upstream detector flagged a possible abandoned object somewhere in this clip. "
+            "Describe any bags, backpacks, handbags, suitcases, packages or items placed or left on the floor, "
+            "seat or counter, whether a person leaves an item behind and walks away, or whether an owner is "
+            "present nearby holding or attending to it. "
+            'Set event_type to "abandoned_object" ONLY if an unattended bag, package, or object left behind '
+            'without an owner nearby is visible in these frames; otherwise set event_type to "normal_scene" '
+            "and describe the normal activity briefly.\n"
+            'Return JSON: {"description": "...", "event_type": "abandoned_object" or "normal_scene"}'
         )
 
 
@@ -100,7 +125,11 @@ class NormalScenePromptHead(BaseChunkPromptBuilder):
         return (
             _zone_line(zone_id)
             + "Describe the scene in these frames: the people present, what they are doing, "
-            "and any notable objects or movements."
+            "and any notable objects or movements. "
+            'Set event_type to "fight" if clear physical violence is visible, "fall" if someone falls or is '
+            'collapsed on the ground, "abandoned_object" if an unattended bag or package is visibly left behind '
+            'with no owner nearby, or "normal_scene" otherwise.\n'
+            'Return JSON: {"description": "...", "event_type": "normal_scene" or "fight" or "fall" or "abandoned_object"}'
         )
 
 
@@ -144,7 +173,7 @@ class PromptFactory:
     def __init__(self) -> None:
         self._chunk_registry: dict[EventType, BaseChunkPromptBuilder] = {}
         self._summary_builder = GroupSummaryPromptBuilder()
-        for head in (FightPromptHead(), FallPromptHead(), NormalScenePromptHead()):
+        for head in (FightPromptHead(), FallPromptHead(), AbandonedObjectPromptHead(), NormalScenePromptHead()):
             self.register_chunk_head(head.event_type, head)
 
     def register_chunk_head(self, event_type: EventType, builder: BaseChunkPromptBuilder) -> None:

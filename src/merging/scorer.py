@@ -19,8 +19,9 @@ class SimilarityScorer(abc.ABC):
 class BertScoreCpuScorer(SimilarityScorer):
     """Loads BERTScorer ONCE at worker startup on CPU so vLLM keeps 100% of the GPU.
 
-    ``rescale_with_baseline=True`` (default) maps raw BERTScore F1 (often 0.8+ even for
-    unrelated English sentences) onto a 0..1 scale where the 0.65 threshold is meaningful.
+    ``rescale_with_baseline=True`` (default) maps raw BERTScore F1 (often 0.83+ even for
+    unrelated English sentences) onto a rescaled scale where thresholds around 0.30 separate
+    continuous activity from scene shifts without requiring near-identical wording.
     """
 
     def __init__(self, config: MergingConfig) -> None:
